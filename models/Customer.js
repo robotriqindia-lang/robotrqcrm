@@ -1,6 +1,12 @@
 const mongoose = require('mongoose');
 
 const customerSchema = new mongoose.Schema({
+    company: {
+        type: String,
+        enum: ['Mine Power', 'Robotriq', ''],
+        trim: true,
+        default: ''
+    },
     companyName: { 
         type: String, 
         trim: true, 

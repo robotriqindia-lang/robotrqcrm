@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Quotation = require('../models/Quotation');
 const SalesLead = require('../models/SalesLead');
+const { resolveActor, postTeamEvent } = require('../utils/teamChatHelper');
 
 const getNextQuotationNo = async (prefix = 'MP') => {
     const currentYear = new Date().getFullYear();
@@ -68,9 +69,33 @@ router.post('/', async (req, res) => {
         const newQuotation = await Quotation.create(payload);
         
         // Auto update lead status
-        if(req.body.lead) {
-            await SalesLead.findByIdAndUpdate(req.body.lead, { status: 'Quotation Created' });
+        let leadDoc = null;
+        if (req.body.lead) {
+            leadDoc = await SalesLead.findByIdAndUpdate(
+                req.body.lead,
+                { status: 'Quotation Created' },
+                { new: true }
+            ).populate('customer');
         }
+
+        // Auto-log Quotation Created into Team Chat with timestamp
+        const actor = await resolveActor(req, 'Sales Team');
+        const enqCode = leadDoc?.enquiryId || req.body.customData?.enquiryId || 'Enquiry';
+        const custName = leadDoc?.companyName || leadDoc?.customerName || leadDoc?.customer?.companyName || leadDoc?.customer?.customerName || req.body.customData?.companyName || req.body.customData?.customerName || 'Customer';
+        const netAmt = Math.round(Number(newQuotation.netAmount || newQuotation.totalAmount || 0)).toLocaleString('en-IN');
+        await postTeamEvent({
+            req,
+            eventType: 'quotation_created',
+            message: `📄 ${actor.name} created Quotation ${newQuotation.quotationNo} for ${enqCode} — ${custName} (Net: ₹${netAmt})`,
+            eventData: {
+                quotationId: newQuotation._id,
+                quotationNo: newQuotation.quotationNo,
+                leadId: leadDoc?._id || req.body.lead,
+                enquiryId: enqCode,
+                customer: custName,
+                netAmount: newQuotation.netAmount || newQuotation.totalAmount || 0
+            }
+        });
         
         res.status(201).json({ success: true, data: newQuotation });
     } catch (error) {

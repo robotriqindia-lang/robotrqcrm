@@ -94,6 +94,8 @@ const dashboardRoutes = require('./routes/dashboardRoutes');
 const settingRoutes = require('./routes/settingRoutes');
 const serviceRoutes = require('./routes/serviceRoutes');
 const chatRoutes = require('./routes/chatRoutes');
+const certificateRoutes = require('./routes/certificateRoutes');
+const { startDailyReminderScheduler } = require('./utils/dailyReminderScheduler');
 
 
 // ==========================================
@@ -127,6 +129,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/settings', settingRoutes);
 app.use('/api/services', serviceRoutes);
 app.use('/api/chat', chatRoutes);
+app.use('/api/certificates', certificateRoutes);
 
 
 // ==========================================
@@ -156,4 +159,7 @@ process.on('unhandledRejection', (reason, promise) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`🚀 Server started on port ${PORT}`));
+app.listen(PORT, () => {
+  console.log(`🚀 Server started on port ${PORT}`);
+  startDailyReminderScheduler();
+});

@@ -2,10 +2,14 @@ const express = require('express');
 const router = express.Router();
 const Customer = require('../models/Customer');
 
-// 1. Get all customers
+// 1. Get all customers (with optional ?company= filter)
 router.get('/', async (req, res) => {
     try {
-        const customers = await Customer.find().sort({ createdAt: -1 });
+        const companyQuery = String(req.query.company || '').trim();
+        const filter = (companyQuery === 'Mine Power' || companyQuery === 'Robotriq')
+            ? { company: companyQuery }
+            : {};
+        const customers = await Customer.find(filter).sort({ createdAt: -1 });
         res.status(200).json({ success: true, data: customers });
     } catch (error) {
         console.error("Error fetching customers:", error);
@@ -16,7 +20,7 @@ router.get('/', async (req, res) => {
 // 2. Create new customer
 router.post('/', async (req, res) => {
     try {
-        const { companyName, customerName, phone, email, gstNo, address } = req.body;
+        const { company, companyName, customerName, phone, email, gstNo, address } = req.body;
         if (!customerName && !companyName) {
             return res.status(400).json({ success: false, message: "Customer Name or Company Name is required" });
         }
@@ -27,7 +31,9 @@ router.post('/', async (req, res) => {
             return res.status(400).json({ success: false, message: "Office / Billing Address is required" });
         }
         
+        const resolvedCompany = (company === 'Mine Power' || company === 'Robotriq') ? company : '';
         const newCustomer = await Customer.create({
+            company: resolvedCompany,
             companyName: companyName || '',
             customerName: customerName || companyName,
             phone: phone || '',

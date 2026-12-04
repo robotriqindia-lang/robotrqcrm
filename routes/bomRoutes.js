@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const BOM = require('../models/BOM');
 const SalesLead = require('../models/SalesLead');
+const { resolveActor, postTeamEvent } = require('../utils/teamChatHelper');
 
 router.get('/', async (req, res) => {
     try {
@@ -21,10 +22,34 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
     try {
         const newBOM = await BOM.create(req.body);
+        let leadDoc = null;
         // Automatically update lead status
-        if(req.body.lead) {
-            await SalesLead.findByIdAndUpdate(req.body.lead, { status: 'BOM Created' });
+        if (req.body.lead) {
+            leadDoc = await SalesLead.findByIdAndUpdate(
+                req.body.lead,
+                { status: 'BOM Created' },
+                { new: true }
+            ).populate('customer');
         }
+
+        // Auto-log BOM Created into Team Chat with timestamp
+        const actor = await resolveActor(req, 'Sales Team');
+        const enqCode = leadDoc?.enquiryId || 'Enquiry';
+        const custName = leadDoc?.companyName || leadDoc?.customerName || leadDoc?.customer?.companyName || leadDoc?.customer?.customerName || 'Customer';
+        const totalSale = Math.round(Number(newBOM.totalSaleAmount || 0)).toLocaleString('en-IN');
+        await postTeamEvent({
+            req,
+            eventType: 'bom_created',
+            message: `🔧 ${actor.name} created BOM for ${enqCode} — ${custName} (Sale: ₹${totalSale})`,
+            eventData: {
+                bomId: newBOM._id,
+                leadId: leadDoc?._id || req.body.lead,
+                enquiryId: enqCode,
+                customer: custName,
+                totalSaleAmount: newBOM.totalSaleAmount || 0
+            }
+        });
+
         res.status(201).json({ success: true, data: newBOM });
     } catch (error) {
         console.error("BOM Create Error:", error);

@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const ServiceReport = require('../models/ServiceReport');
 const SalesLead = require('../models/SalesLead');
 const Customer = require('../models/Customer');
+const { resolveActor, postTeamEvent } = require('../utils/teamChatHelper');
 
 // Helper to auto-generate next Report No: MP/TSR/YYYY/001
 const generateNextReportNo = async () => {
@@ -97,7 +98,8 @@ const getUnifiedServices = async () => {
             matchedReportIds.add(report._id.toString());
         }
 
-        const rawStatus = report?.status || lead.status || 'New';
+        // If lead status is a terminal/completed state, prioritize lead.status over stale in-progress reports
+        const rawStatus = isCompletedStatus(lead.status) ? lead.status : (report?.status || lead.status || 'New');
         const isCompleted = isCompletedStatus(rawStatus);
         const isInProgress = isInProgressStatus(rawStatus);
         // All service/project enquiries that are not yet marked completed are considered active works
@@ -400,6 +402,22 @@ router.post('/create-work', async (req, res) => {
 
         const newLead = await SalesLead.create(leadPayload);
 
+        // Auto-log Service / Project Enquiry Added into Team Chat with timestamp
+        const actor = await resolveActor(req, 'Sales Team');
+        const custLabel = companyName || customerName || 'Customer';
+        const scopeLabel = machineName || projectScope ? ` — ${machineName || projectScope}` : '';
+        await postTeamEvent({
+            req,
+            eventType: 'enquiry_added',
+            message: `🆕 ${actor.name} added ${workType === 'project' ? 'Project' : 'Service'} Enquiry ${nextEnqId} — ${custLabel}${scopeLabel}`,
+            eventData: {
+                leadId: newLead._id,
+                enquiryId: nextEnqId,
+                customer: custLabel,
+                workType
+            }
+        });
+
         res.status(201).json({
             success: true,
             message: `${workType === 'project' ? 'Project' : 'Service'} created successfully with ID ${nextEnqId}!`,
@@ -618,18 +636,63 @@ router.put('/:id', async (req, res) => {
             return res.status(404).json({ success: false, message: 'Service Report not found' });
         }
 
-        // If status completed, update lead too
-        if (updatedReport.status === 'Completed' && (updatedReport.leadId || updatedReport.enquiryId)) {
+        // Sync status to lead
+        if (updatedReport.status && (updatedReport.leadId || updatedReport.enquiryId)) {
+            const leadStatus = updatedReport.status === 'Completed' ? 'Work Completed' : updatedReport.status;
             if (updatedReport.leadId) {
-                await SalesLead.findByIdAndUpdate(updatedReport.leadId, { status: 'Work Completed' }).catch(() => {});
+                await SalesLead.findByIdAndUpdate(updatedReport.leadId, { status: leadStatus }).catch(() => {});
             } else if (updatedReport.enquiryId) {
-                await SalesLead.findOneAndUpdate({ enquiryId: updatedReport.enquiryId }, { status: 'Work Completed' }).catch(() => {});
+                await SalesLead.findOneAndUpdate({ enquiryId: updatedReport.enquiryId }, { status: leadStatus }).catch(() => {});
             }
         }
 
         res.json({ success: true, data: updatedReport, message: 'Technical Service Report updated successfully!' });
     } catch (err) {
         console.error("PUT Service Report Error:", err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// PUT: Direct 1-tap Status update from Service & Projects Management
+router.put('/status/:id', async (req, res) => {
+    try {
+        const { status } = req.body;
+        if (!status) {
+            return res.status(400).json({ success: false, message: 'Status is required' });
+        }
+
+        const id = req.params.id;
+        let updatedLead = null;
+        let updatedReport = null;
+
+        // 1. Try finding/updating SalesLead by ID or enquiryId
+        if (mongoose.Types.ObjectId.isValid(id)) {
+            updatedLead = await SalesLead.findByIdAndUpdate(id, { status }, { new: true }).catch(() => null);
+        }
+        if (!updatedLead) {
+            updatedLead = await SalesLead.findOneAndUpdate({ enquiryId: id }, { status }, { new: true }).catch(() => null);
+        }
+
+        // 2. Sync to any matching ServiceReport
+        if (updatedLead) {
+            await ServiceReport.updateMany(
+                { $or: [{ leadId: updatedLead._id }, { enquiryId: updatedLead.enquiryId }] },
+                { $set: { status } }
+            ).catch(() => {});
+        } else if (mongoose.Types.ObjectId.isValid(id)) {
+            updatedReport = await ServiceReport.findByIdAndUpdate(id, { status }, { new: true }).catch(() => null);
+            if (updatedReport) {
+                if (updatedReport.leadId) {
+                    await SalesLead.findByIdAndUpdate(updatedReport.leadId, { status }).catch(() => {});
+                } else if (updatedReport.enquiryId) {
+                    await SalesLead.findOneAndUpdate({ enquiryId: updatedReport.enquiryId }, { status }).catch(() => {});
+                }
+            }
+        }
+
+        res.json({ success: true, message: `Status updated to ${status} successfully!` });
+    } catch (err) {
+        console.error("PUT Service Status Error:", err);
         res.status(500).json({ success: false, message: err.message });
     }
 });
@@ -737,8 +800,8 @@ const completeServiceHandler = async (req, res) => {
 router.patch('/:id/complete', completeServiceHandler);
 router.post('/:id/complete', completeServiceHandler);
 
-// PATCH: Update status of a work item / service / lead
-router.patch('/:id/status', async (req, res) => {
+// PUT/PATCH: Update status of a work item / service / lead directly from Service Management
+const handleStatusUpdateEndpoint = async (req, res) => {
     try {
         const { status } = req.body;
         if (!status) {
@@ -746,35 +809,47 @@ router.patch('/:id/status', async (req, res) => {
         }
 
         const id = req.params.id;
-        let updated = null;
+        let lead = null;
+        let report = null;
 
         if (mongoose.Types.ObjectId.isValid(id)) {
-            updated = await ServiceReport.findByIdAndUpdate(id, { status }, { new: true });
-            if (!updated) {
-                await SalesLead.findByIdAndUpdate(id, { status }).catch(() => {});
+            report = await ServiceReport.findById(id);
+            if (report) {
+                report.status = status;
+                await report.save();
+                if (report.leadId) {
+                    lead = await SalesLead.findByIdAndUpdate(report.leadId, { status }, { new: true }).catch(() => null);
+                } else if (report.enquiryId) {
+                    lead = await SalesLead.findOneAndUpdate({ enquiryId: report.enquiryId }, { status }, { new: true }).catch(() => null);
+                }
+            } else {
+                lead = await SalesLead.findByIdAndUpdate(id, { status }, { new: true }).catch(() => null);
+                if (lead) {
+                    await ServiceReport.updateMany(
+                        { $or: [{ leadId: lead._id }, { enquiryId: lead.enquiryId }] },
+                        { $set: { status } }
+                    ).catch(() => {});
+                }
             }
         } else {
-            // Check if id is an enquiryId (e.g. ENQ-115) or reportNo
-            updated = await ServiceReport.findOneAndUpdate(
+            // Enquiry ID like ENQ-131 or reportNo
+            lead = await SalesLead.findOneAndUpdate({ enquiryId: id }, { status }, { new: true }).catch(() => null);
+            await ServiceReport.updateMany(
                 { $or: [{ enquiryId: id }, { reportNo: id }] },
-                { status },
-                { new: true }
-            );
-            await SalesLead.findOneAndUpdate({ enquiryId: id }, { status }).catch(() => {});
+                { $set: { status } }
+            ).catch(() => {});
         }
 
-        if (updated && updated.leadId) {
-            await SalesLead.findByIdAndUpdate(updated.leadId, { status }).catch(() => {});
-        } else if (updated && updated.enquiryId) {
-            await SalesLead.findOneAndUpdate({ enquiryId: updated.enquiryId }, { status }).catch(() => {});
-        }
-
-        res.json({ success: true, message: `Status updated to ${status} successfully!` });
+        res.json({ success: true, message: `Status updated to "${status}" successfully!` });
     } catch (err) {
-        console.error("PATCH service status error:", err);
+        console.error("PUT/PATCH service status error:", err);
         res.status(500).json({ success: false, message: err.message });
     }
-});
+};
+
+router.put('/status/:id', handleStatusUpdateEndpoint);
+router.patch('/status/:id', handleStatusUpdateEndpoint);
+router.patch('/:id/status', handleStatusUpdateEndpoint);
 
 // DELETE: Delete a service report
 router.delete('/:id', async (req, res) => {

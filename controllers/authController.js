@@ -4,10 +4,23 @@ const jwt = require('jsonwebtoken');
 const blacklist = require("../controllers/Utils/Blacklist"); 
 const mongoose = require('mongoose');
 
+const inferUserCompany = (user) => {
+    if (!user) return 'Robotriq';
+    if (user.company === 'Mine Power' || user.company === 'Robotriq' || user.company === 'Both') {
+        return user.company;
+    }
+    const empId = String(user.empId || '').trim().toUpperCase();
+    const email = String(user.email || '').trim().toLowerCase();
+    if (empId.startsWith('MP') || email.includes('minepower')) return 'Mine Power';
+    if (empId.startsWith('RQ') || email.includes('robotriq')) return 'Robotriq';
+    if (user.role === 'sales') return 'Mine Power';
+    return 'Robotriq';
+};
+
 // 📌 1. REGISTER: மாணவர் அல்லது ஊழியர்களைப் பதிவு செய்ய
 exports.register = async (req, res) => {
     const { 
-        email, password, role, 
+        email, password, role, company,
         fullName, dob, course, studentId, orderId, address, paidAmount, 
         joiningDate, endingDate, courseJoiningDate, courseEndDate, 
         fees, level, collegeOrCompany, preferredType,
@@ -65,11 +78,16 @@ exports.register = async (req, res) => {
         const finalJoiningDate = joiningDate || dateOfJoining || courseJoiningDate || "";
         const finalEndDate = endingDate || courseEndDate || "";
 
+        const resolvedCompany = (company === 'Mine Power' || company === 'Robotriq' || company === 'Both')
+            ? company
+            : inferUserCompany({ empId, email, role: finalRole });
+
         // புதிய பயனர் உருவாக்கம்
         user = new User({ 
             email: email.trim().toLowerCase(), 
             password: hashedPassword,
-            role: finalRole, 
+            role: finalRole,
+            company: finalRole === 'student' ? 'Robotriq' : resolvedCompany,
             fullName, dob, course, studentId, orderId, address, 
             paidAmount: paidAmount ? Number(paidAmount) : 0, 
             joiningDate: finalJoiningDate,
@@ -167,6 +185,7 @@ exports.login = async (req, res) => {
                 _id: user._id,
                 email: user.email, 
                 role: user.role, 
+                company: inferUserCompany(user),
                 fullName: user.fullName,
                 studentId: user.studentId,
                 empId: user.empId,
@@ -194,8 +213,17 @@ exports.getStudents = async (req, res) => {
 // 📌 4. GET EMPLOYEES: ஊழியர்கள் மற்றும் மேலாளர்களின் பட்டியலை எடுக்க
 exports.getEmployees = async (req, res) => {
     try {
-        const employees = await User.find({ role: { $in: ['employee', 'manager'] } }).select('-password').sort({ createdAt: -1 });
-        res.json({ success: true, data: employees });
+        const employees = await User.find({ role: { $in: ['employee', 'manager', 'sales'] } }).select('-password').sort({ createdAt: -1 });
+        const companyQuery = String(req.query.company || '').trim();
+        const enriched = employees.map(emp => {
+            const obj = emp.toObject();
+            obj.company = inferUserCompany(obj);
+            return obj;
+        });
+        const filtered = (companyQuery === 'Mine Power' || companyQuery === 'Robotriq')
+            ? enriched.filter(emp => emp.company === companyQuery || emp.company === 'Both')
+            : enriched;
+        res.json({ success: true, data: filtered });
     } catch (error) {
         res.status(500).json({ success: false, message: "Error fetching employees" });
     }
@@ -225,6 +253,9 @@ exports.updateUser = async (req, res) => {
         const id = req.params.id;
         let query = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { email: id };
         
+        if (req.body.empRole && !req.body.role) {
+            req.body.role = req.body.empRole;
+        }
         // அப்டேட் செய்யும் போது designation மாற்றினால் ரோலும் மாறும்
         if(req.body.designation && req.body.designation.toLowerCase().trim() === 'manager') {
             req.body.role = 'manager';

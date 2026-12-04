@@ -48,6 +48,7 @@ const userSchema = new mongoose.Schema({
     fees: { type: String },
 
     // --- Employee & Manager Fields ---
+    company: { type: String, enum: ['Mine Power', 'Robotriq', 'Both', ''], default: '' },
     empId: { type: String }, // 🚀 இது விடுபட்டிருந்தது, சேர்த்தாச்சு!
     designation: { type: String },
     panNumber: { type: String }, // 🚀 இதுவும் சேர்த்தாச்சு
@@ -69,6 +70,7 @@ const userSchema = new mongoose.Schema({
 
     // 🚀 Dashboard Permissions (For Employees/Managers)
     dashboardPermissions: {
+        fullAccess: { type: Boolean, default: false },
         studentAttendance: { type: Boolean, default: false },
         assignTasks: { type: Boolean, default: false },
         assignEmployeeTasks: { type: Boolean, default: false },
@@ -84,8 +86,11 @@ const userSchema = new mongoose.Schema({
         salesBom: { type: Boolean, default: false },
         salesQuotation: { type: Boolean, default: false },
         salesExpenses: { type: Boolean, default: false },
+        salesAttendance: { type: Boolean, default: false },
         salesAccounts: { type: Boolean, default: false },
-        salesService: { type: Boolean, default: false }
+        salesService: { type: Boolean, default: false },
+        salesEmployees: { type: Boolean, default: false },
+        salesSettings: { type: Boolean, default: false }
     }
 
 }, { timestamps: true });

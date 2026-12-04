@@ -24,7 +24,14 @@ const chatMessageSchema = new mongoose.Schema({
       'start_work', 
       'end_work', 
       'report_submitted', 
-      'work_completed'
+      'work_completed',
+      'bom_created',
+      'quotation_created',
+      'enquiry_added',
+      'expense_request',
+      'morning_reminder',
+      'evening_reminder',
+      'general_event'
     ],
     default: '' 
   },

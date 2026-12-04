@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const SalesLead = require('../models/SalesLead');
 const Customer = require('../models/Customer');
+const ServiceReport = require('../models/ServiceReport');
+const { resolveActor, postTeamEvent } = require('../utils/teamChatHelper');
 
 // Helper to sync Customer data when Sale Created
 const syncCustomerSaleData = async (lead, saleData) => {
@@ -127,6 +129,23 @@ router.post('/', async (req, res) => {
         if (newLead.status === 'Sale Created') {
             await syncCustomerSaleData(newLead, req.body);
         }
+
+        // Auto-log Enquiry Added into Team Chat with timestamp
+        const actor = await resolveActor(req, 'Sales Team');
+        const custName = newLead.companyName || newLead.customerName || 'Customer';
+        const scopeStr = newLead.application ? ` — ${newLead.application}` : '';
+        await postTeamEvent({
+            req,
+            eventType: 'enquiry_added',
+            message: `🆕 ${actor.name} added Enquiry ${newLead.enquiryId} — ${custName}${scopeStr}`,
+            eventData: {
+                leadId: newLead._id,
+                enquiryId: newLead.enquiryId,
+                customer: custName,
+                type: newLead.type || 'Enquiry'
+            }
+        });
+
         res.status(201).json({ success: true, data: newLead });
     } catch (error) {
         console.error("Error creating lead:", error);
@@ -168,6 +187,12 @@ router.put('/:id', async (req, res) => {
             }
         }
         const updatedLead = await SalesLead.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        if (req.body.status && updatedLead) {
+            await ServiceReport.updateMany(
+                { $or: [{ leadId: updatedLead._id }, { enquiryId: updatedLead.enquiryId }] },
+                { $set: { status: req.body.status } }
+            ).catch(() => {});
+        }
         if (req.body.status === 'Sale Created' || (updatedLead && updatedLead.status === 'Sale Created')) {
             await syncCustomerSaleData(updatedLead, req.body);
         }
