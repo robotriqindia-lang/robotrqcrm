@@ -15,6 +15,15 @@ const AttendanceSchema = new mongoose.Schema({
         enum: ['student', 'employee'], // Controller-ல் lowercase-ல் அனுப்புவதால் இங்கும் அப்படியே இருக்கட்டும்
         required: true
     },
+    company: {
+        type: String,
+        enum: ['Mine Power', 'Robotriq', 'Both', ''],
+        default: ''
+    },
+    empId: {
+        type: String,
+        default: ''
+    },
     date: {
         type: String,
         required: true

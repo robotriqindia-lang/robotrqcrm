@@ -1,5 +1,7 @@
 const Attendance = require('../models/Attendance');
+const User = require('../models/User');
 const mongoose = require('mongoose');
+const { inferUserCompany, matchesCompanyScope } = require('../utils/companyHelper');
 
 // 🚀 1. IST Helper
 const getIST = () => {
@@ -28,20 +30,28 @@ const parseTimeToMinutes = (timeStr) => {
 // ==========================================
 exports.getLogs = async (req, res) => {
     try {
-        const logs = await Attendance.find().sort({ createdAt: -1 });
+        const companyQuery = String(req.query.company || '').trim();
+        const [logs, users] = await Promise.all([
+            Attendance.find().sort({ createdAt: -1 }),
+            User.find({}, '_id empId email role company').lean()
+        ]);
+        const userMap = new Map(users.map(u => [String(u._id), u]));
         const { dateStr: today, totalMinutes: currentMins } = getIST();
         const cutoff = 1440;
 
-        const updatedLogs = logs.map(log => {
+        let updatedLogs = logs.map(log => {
             const l = log.toObject();
+            const matchedUser = userMap.get(String(l.userId?._id || l.userId || ''));
+            if (!l.company || (l.company !== 'Mine Power' && l.company !== 'Robotriq' && l.company !== 'Both')) {
+                l.company = l.role === 'student'
+                    ? 'Robotriq'
+                    : inferUserCompany(matchedUser || { empId: l.empId, email: l.email, role: l.role });
+            }
 
-            // 🚀 The Magic: அட்மின் மாத்தின ரெக்கார்டுனா ("Manual Update"), 
-            // அதை எக்காலத்துலயும் தொடாதே! அப்படியே விட்டுடு!
             if (l.checkOut === 'Manual Update') {
                 return l;
             }
 
-            // செக்-அவுட் செய்யாத மற்ற ரெக்கார்டுகளுக்கு மட்டும் ஆட்டோ-கால்குலேட் பண்ணு
             if (!l.checkOut || l.checkOut === "" || l.checkOut === "--") {
                 if (l.date !== today || currentMins >= cutoff) {
                     l.status = 'Absent';
@@ -56,6 +66,10 @@ exports.getLogs = async (req, res) => {
 
             return l;
         });
+
+        if (companyQuery === 'Mine Power' || companyQuery === 'Robotriq') {
+            updatedLogs = updatedLogs.filter(l => matchesCompanyScope(l, companyQuery));
+        }
 
         res.status(200).json({ success: true, data: updatedLogs });
     } catch (error) {
@@ -98,10 +112,17 @@ exports.checkIn = async (req, res) => {
 
         const normalizedLocType = (locationType === 'enquiry' || locationType === 'project') ? 'service' : (locationType || 'office');
 
+        const userDoc = req.user || await User.findById(userId).lean();
+        const fullName = userDoc?.fullName || req.body.userName || "Student User";
+        const resolvedRole = (userDoc?.role || req.body.role || "student").toLowerCase() === 'student' ? 'student' : 'employee';
+        const resolvedCompany = resolvedRole === 'student' ? 'Robotriq' : inferUserCompany(userDoc);
+
         const newAttendance = new Attendance({
             userId: new mongoose.Types.ObjectId(userId),
             userName: fullName,
-            role: userRole.toLowerCase(),
+            role: resolvedRole,
+            company: resolvedCompany,
+            empId: userDoc?.empId || '',
             date: dateStr,
             checkIn: timeStr,
             status: "In Office",

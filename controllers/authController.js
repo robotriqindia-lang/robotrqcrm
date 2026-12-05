@@ -3,19 +3,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const blacklist = require("../controllers/Utils/Blacklist"); 
 const mongoose = require('mongoose');
-
-const inferUserCompany = (user) => {
-    if (!user) return 'Robotriq';
-    if (user.company === 'Mine Power' || user.company === 'Robotriq' || user.company === 'Both') {
-        return user.company;
-    }
-    const empId = String(user.empId || '').trim().toUpperCase();
-    const email = String(user.email || '').trim().toLowerCase();
-    if (empId.startsWith('MP') || email.includes('minepower')) return 'Mine Power';
-    if (empId.startsWith('RQ') || email.includes('robotriq')) return 'Robotriq';
-    if (user.role === 'sales') return 'Mine Power';
-    return 'Robotriq';
-};
+const { inferUserCompany } = require('../utils/companyHelper');
 
 // 📌 1. REGISTER: மாணவர் அல்லது ஊழியர்களைப் பதிவு செய்ய
 exports.register = async (req, res) => {

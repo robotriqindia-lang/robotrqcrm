@@ -4,6 +4,7 @@ const Attendance = require('../models/Attendance');
 const User = require('../models/User');
 const { protect } = require('../middleware/authMiddleware');
 const mongoose = require('mongoose');
+const { inferUserCompany, matchesCompanyScope } = require('../utils/companyHelper');
 
 // 1. IST Helper
 const getIST = () => {
@@ -33,21 +34,35 @@ const parseTimeToMinutes = (timeStr) => {
 };
 
 // ===============================
-// 1. ADMIN LOGS (🔥 BULLETPROOF CLEAN LOGIC)
+// 1. ADMIN LOGS (With Company Separation)
 // ===============================
 router.get('/logs', async (req, res) => {
   try {
     const limit = parseInt(req.query.limit, 10) || 1000;
-    const logs = await Attendance.find().sort({ createdAt: -1 }).limit(limit);
+    const companyQuery = String(req.query.company || '').trim();
+    const [logs, users] = await Promise.all([
+      Attendance.find().sort({ createdAt: -1 }).limit(limit),
+      User.find({}, '_id empId email role company').lean()
+    ]);
+
+    const userMap = new Map(users.map(u => [String(u._id), u]));
     const { dateIST: today, totalMinutes: currentMins } = getIST();
     const cutoff = 1440;
 
-    const updatedLogs = logs.map(log => {
+    let updatedLogs = logs.map(log => {
       const l = log.toObject();
+      const matchedUser = userMap.get(String(l.userId?._id || l.userId || ''));
 
-      // 🚀 THE ULTIMATE FIX: 
-      // ரெக்கார்டு "In Office"-னு இருந்தா மட்டும் ஆட்டோ-ஆப்சென்ட் லாஜிக் ஓடட்டும்.
-      // அட்மின் "Present" னோ "Half Day" னோ மாத்தியிருந்தா, இந்த சிஸ்டம் அதைத் தொடவே தொடாது!!
+      // Backfill/resolve company accurately from employee record if missing on legacy rows
+      if (!l.company || (l.company !== 'Mine Power' && l.company !== 'Robotriq' && l.company !== 'Both')) {
+        l.company = l.role === 'student'
+          ? 'Robotriq'
+          : inferUserCompany(matchedUser || { empId: l.empId, email: l.email, role: l.role });
+      }
+      if (!l.empId && matchedUser?.empId) {
+        l.empId = matchedUser.empId;
+      }
+
       if (l.status === 'In Office') {
         if (l.date !== today || currentMins >= cutoff) {
           l.status = 'Absent';
@@ -56,12 +71,15 @@ router.get('/logs', async (req, res) => {
         }
       }
 
-      // UI-ல் எரர் வராம இருக்க காலியா இருந்தா `--` போடுறோம்
       if (!l.checkOut || l.checkOut === "") l.checkOut = '--';
       if (!l.duration || l.duration === "") l.duration = '0h 0m';
 
       return l;
     });
+
+    if (companyQuery === 'Mine Power' || companyQuery === 'Robotriq') {
+      updatedLogs = updatedLogs.filter(l => matchesCompanyScope(l, companyQuery));
+    }
 
     res.status(200).json({ success: true, data: updatedLogs });
   } catch (error) {
@@ -128,10 +146,15 @@ router.post('/check-in', async (req, res) => {
     const resolvedMapUrl = mapUrl || (latVal && lngVal ? `https://www.google.com/maps?q=${latVal},${lngVal}` : '');
     const normalizedLocType = (locationType === 'enquiry' || locationType === 'project') ? 'service' : (locationType || 'office');
 
+    const resolvedCompany = user?.role === 'student' ? 'Robotriq' : inferUserCompany(user);
+    const resolvedRole = user?.role === 'student' ? 'student' : 'employee';
+
     const newLog = new Attendance({
       userId,
       userName: user?.fullName || "User",
-      role: user?.role || "employee",
+      role: resolvedRole,
+      company: resolvedCompany,
+      empId: user?.empId || '',
       date: today,
       checkIn: nowTime,
       status: 'In Office',
@@ -151,6 +174,7 @@ router.post('/check-in', async (req, res) => {
       success: true, 
       message: `Checked-In Successfully at ${locationName || 'Office'}!`, 
       time: nowTime,
+      company: resolvedCompany,
       locationType,
       locationName: locationName || 'Main Office',
       coordinates: resolvedCoords,
@@ -309,8 +333,10 @@ router.post('/forgot-checkout', async (req, res) => {
   try {
     const { userId, userName, date, reason } = req.body;
     const db = mongoose.connection;
+    const emp = userId && mongoose.Types.ObjectId.isValid(userId) ? await User.findById(userId).lean() : null;
+    const company = emp?.role === 'student' ? 'Robotriq' : inferUserCompany(emp);
     await db.collection('forgotcheckouts').insertOne({
-      userId, userName, date, reason, createdAt: new Date()
+      userId, userName: emp?.fullName || userName, company, date, reason, createdAt: new Date()
     });
     res.status(200).json({ success: true, message: "Reason submitted successfully" });
   } catch (error) {
@@ -321,8 +347,24 @@ router.post('/forgot-checkout', async (req, res) => {
 router.get('/forgot-requests', async (req, res) => {
   try {
     const db = mongoose.connection;
-    const requests = await db.collection('forgotcheckouts').find({}).sort({ createdAt: -1 }).toArray();
-    res.status(200).json({ success: true, data: requests });
+    const companyQuery = String(req.query.company || '').trim();
+    const [requests, users] = await Promise.all([
+      db.collection('forgotcheckouts').find({}).sort({ createdAt: -1 }).toArray(),
+      User.find({}, '_id empId email role company').lean()
+    ]);
+    const userMap = new Map(users.map(u => [String(u._id), u]));
+
+    let enriched = requests.map(r => {
+      if (r.company === 'Mine Power' || r.company === 'Robotriq' || r.company === 'Both') return r;
+      const u = userMap.get(String(r.userId || ''));
+      return { ...r, company: inferUserCompany(u) };
+    });
+
+    if (companyQuery === 'Mine Power' || companyQuery === 'Robotriq') {
+      enriched = enriched.filter(r => matchesCompanyScope(r, companyQuery));
+    }
+
+    res.status(200).json({ success: true, data: enriched });
   } catch (error) {
     res.status(500).json({ success: false, message: "Server error" });
   }
