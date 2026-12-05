@@ -23,6 +23,14 @@ const protect = async (req, res, next) => {
                 return res.status(401).json({ success: false, message: "User no longer exists!" });
             }
 
+            if (req.user.isActive === false && req.user.role !== 'admin') {
+                return res.status(403).json({
+                    success: false,
+                    code: 'ACCOUNT_INACTIVE',
+                    message: "Your account is Inactive. Access denied!"
+                });
+            }
+
             next();
         } catch (error) {
             res.status(401).json({ success: false, message: "Not authorized!" });

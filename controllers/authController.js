@@ -169,6 +169,15 @@ exports.login = async (req, res) => {
         const isMatch = await bcrypt.compare(password, user.password);
         if (!isMatch) return res.status(400).json({ success: false, message: "Incorrect Password!" });
 
+        // Active / Inactive check: Inactive staff cannot enter CRM
+        if (user.isActive === false && user.role !== 'admin') {
+            return res.status(403).json({
+                success: false,
+                code: 'ACCOUNT_INACTIVE',
+                message: "Your account is Inactive. Please contact Administrator."
+            });
+        }
+
         // 💡 Manager Role Auto-Fix
         if (user.designation && user.designation.toLowerCase().trim() === 'manager' && user.role !== 'manager') {
             user.role = 'manager';
@@ -191,6 +200,7 @@ exports.login = async (req, res) => {
                 empId: user.empId,
                 designation: user.designation || (user.role === 'admin' ? 'Administrator' : 'Staff'),
                 course: user.course || 'N/A',
+                isActive: user.isActive !== false,
                 dashboardPermissions: user.dashboardPermissions || {}
             } 
         });
@@ -218,6 +228,7 @@ exports.getEmployees = async (req, res) => {
         const enriched = employees.map(emp => {
             const obj = emp.toObject();
             obj.company = inferUserCompany(obj);
+            obj.isActive = obj.isActive !== false;
             return obj;
         });
         const filtered = (companyQuery === 'Mine Power' || companyQuery === 'Robotriq')
@@ -315,6 +326,9 @@ exports.updateUser = async (req, res) => {
         }
         if (req.body.perDaySalary !== undefined && req.body.salary === undefined) {
             req.body.salary = Number(req.body.perDaySalary);
+        }
+        if (req.body.isActive !== undefined) {
+            req.body.isActive = req.body.isActive === true || req.body.isActive === 'true';
         }
 
         // 🔑 Password update: if admin sets new password, hash it; otherwise leave existing password untouched

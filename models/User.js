@@ -18,6 +18,10 @@ const userSchema = new mongoose.Schema({
         enum: ['admin', 'manager', 'student', 'employee', 'sales'], 
         default: 'student' 
     },
+    isActive: {
+        type: Boolean,
+        default: true
+    },
 
     // --- Common Fields ---
     fullName: { type: String, required: true },
