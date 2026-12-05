@@ -7,6 +7,11 @@ const chatMessageSchema = new mongoose.Schema({
   senderPhoto: { type: String, default: '' },
   receiverId: { type: String, default: 'all' }, // Unified team group chat
   receiverName: { type: String, default: 'Mine Power Team' },
+  company: {
+    type: String,
+    enum: ['Mine Power', 'Robotriq'],
+    default: 'Mine Power'
+  },
   message: { type: String, required: true },
   messageType: { 
     type: String, 
@@ -28,6 +33,13 @@ const chatMessageSchema = new mongoose.Schema({
       'bom_created',
       'quotation_created',
       'enquiry_added',
+      'lead_added',
+      'lead_updated',
+      'task_assigned',
+      'task_completed',
+      'certificate_issued',
+      'leave_request',
+      'receipt_created',
       'expense_request',
       'morning_reminder',
       'evening_reminder',

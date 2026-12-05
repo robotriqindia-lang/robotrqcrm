@@ -137,11 +137,11 @@ exports.login = async (req, res) => {
              return res.status(400).json({ success: false, message: "Please provide ID/Email and Password!" });
         }
 
-        // 🚀 MASTER FIX: Case-Insensitive Search (Regex பயன்படுத்தி பெரிய/சின்ன எழுத்துக்களைக் கையாள்கிறோம்)
-        const keyRegex = new RegExp(`^${loginKey}$`, 'i');
+        // 🚀 MASTER FIX: Case-Insensitive Search with regex-escape & multi-match password check
+        const escapedKey = loginKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const keyRegex = new RegExp(`^${escapedKey}$`, 'i');
 
-        // மின்னஞ்சல், மாணவர் ஐடி, ஊழியர் ஐடி அல்லது பயனர் பெயர் எதில் மேட்ச் ஆனாலும் லாகின் ஆகும்
-        const user = await User.findOne({ 
+        const candidates = await User.find({ 
             $or: [
                 { email: keyRegex },
                 { studentId: keyRegex },
@@ -151,11 +151,28 @@ exports.login = async (req, res) => {
             ]
         });
 
-        if (!user) return res.status(400).json({ success: false, message: "Invalid ID or Email! Check your entry." });
+        if (!candidates || candidates.length === 0) {
+            return res.status(400).json({ success: false, message: "Invalid ID or Email! Check your entry." });
+        }
 
-        // பாஸ்வேர்ட் சரிபார்த்தல்
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) return res.status(400).json({ success: false, message: "Incorrect Password!" });
+        // Prioritize exact email/empId/studentId match, then fall back across shared names so password match wins
+        const ordered = [...candidates].sort((a, b) => {
+            const lk = loginKey.toLowerCase();
+            const aExact = [a.email, a.empId, a.studentId].some(v => String(v || '').toLowerCase() === lk) ? 0 : 1;
+            const bExact = [b.email, b.empId, b.studentId].some(v => String(v || '').toLowerCase() === lk) ? 0 : 1;
+            return aExact - bExact;
+        });
+
+        let user = null;
+        for (const candidate of ordered) {
+            const matched = await bcrypt.compare(password, candidate.password);
+            if (matched) {
+                user = candidate;
+                break;
+            }
+        }
+
+        if (!user) return res.status(400).json({ success: false, message: "Incorrect Password!" });
 
         // Active / Inactive check: Inactive staff cannot enter CRM
         if (user.isActive === false && user.role !== 'admin') {

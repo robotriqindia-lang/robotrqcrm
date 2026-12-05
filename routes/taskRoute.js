@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const Task = require('../models/Task');
 const User = require('../models/User');
+const { postTeamEvent } = require('../utils/teamChatHelper');
+const { inferUserCompany } = require('../utils/companyHelper');
 
 // 1. Assign Task
 router.post('/assign', async (req, res) => {
@@ -22,6 +24,17 @@ router.post('/assign', async (req, res) => {
     });
 
     await newTask.save();
+
+    const targetCompany = user.role === 'student' || inferUserCompany(user) !== 'Mine Power' ? 'Robotriq' : 'Mine Power';
+    await postTeamEvent({
+      req,
+      company: targetCompany,
+      eventType: 'task_assigned',
+      message: `📌 Task assigned to ${user.fullName}: "${title}"${dueDate ? ` (Due: ${dueDate})` : ''}`,
+      eventData: { taskId: newTask._id, assignedTo: userId, userName: user.fullName, title, dueDate },
+      senderNameOverride: req.user?.fullName || (targetCompany === 'Robotriq' ? 'Robotriq Admin' : 'Mine Power Admin')
+    });
+
     res.status(200).json({ success: true, message: "Task Assigned Successfully! 🎯" });
   } catch (error) {
     console.error("Task Assign Error:", error);
@@ -59,6 +72,19 @@ router.put('/status/:taskId', async (req, res) => {
       { new: true }
     );
     if (!task) return res.status(404).json({ success: false, message: 'Task not found' });
+
+    const assignedUser = task.assignedTo ? await User.findById(task.assignedTo).lean() : null;
+    const targetCompany = !assignedUser || assignedUser.role === 'student' || inferUserCompany(assignedUser) !== 'Mine Power' ? 'Robotriq' : 'Mine Power';
+    const isCompleted = String(status || '').toLowerCase() === 'completed';
+    await postTeamEvent({
+      req,
+      company: targetCompany,
+      eventType: isCompleted ? 'task_completed' : 'general_event',
+      message: `${isCompleted ? '✅' : '🔄'} ${task.userName || 'Team Member'} updated task "${task.title}" → ${status}`,
+      eventData: { taskId: task._id, status, title: task.title, userName: task.userName },
+      senderNameOverride: task.userName || req.user?.fullName || 'Team Member'
+    });
+
     res.status(200).json({ success: true, message: "Task updated!", data: task });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Server Error' });

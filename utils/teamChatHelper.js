@@ -1,6 +1,33 @@
 const jwt = require('jsonwebtoken');
 const ChatMessage = require('../models/ChatMessage');
 const User = require('../models/User');
+const { inferUserCompany } = require('./companyHelper');
+
+function normalizeChatCompany(companyInput, req = null) {
+  const raw = String(companyInput || req?.body?.company || req?.query?.company || '').trim();
+  if (raw === 'Robotriq') return 'Robotriq';
+  if (raw === 'Mine Power') return 'Mine Power';
+  if (req?.user) {
+    const inferred = inferUserCompany(req.user);
+    if (inferred === 'Robotriq') return 'Robotriq';
+  }
+  return 'Mine Power';
+}
+
+function isPrabhakaranUser(user) {
+  if (!user) return false;
+  const email = String(user.email || '').trim().toLowerCase();
+  const empId = String(user.empId || '').trim().toUpperCase();
+  const fullName = String(user.fullName || user.name || '').trim().toLowerCase();
+  const userName = String(user.userName || '').trim().toLowerCase();
+  return (
+    email === 'ceo.prabhakaran@gmail.com' ||
+    email === 'prabhakaran@robotriq.in' ||
+    empId === 'PRABHAKARAN' ||
+    fullName.includes('prabhakaran') ||
+    userName.includes('prabhakaran')
+  );
+}
 
 /**
  * Resolve actor identity from req.user or Bearer token (never throws)
@@ -51,6 +78,7 @@ async function resolveActor(req, fallbackName = 'Sales Team') {
  */
 async function postTeamEvent({
   req = null,
+  company = null,
   eventType = 'general_event',
   message,
   eventData = {},
@@ -62,9 +90,10 @@ async function postTeamEvent({
   try {
     if (!message || !String(message).trim()) return null;
 
-    const actor = req ? await resolveActor(req) : {
+    const resolvedCompany = normalizeChatCompany(company, req);
+    const actor = req ? await resolveActor(req, resolvedCompany === 'Robotriq' ? 'Robotriq Team' : 'Sales Team') : {
       id: 'system_reminder',
-      name: 'Mine Power System',
+      name: resolvedCompany === 'Robotriq' ? 'Robotriq System' : 'Mine Power System',
       role: 'system',
       photo: ''
     };
@@ -79,7 +108,8 @@ async function postTeamEvent({
       senderRole,
       senderPhoto: actor.photo || '',
       receiverId: 'all',
-      receiverName: 'Mine Power Team',
+      receiverName: resolvedCompany === 'Robotriq' ? 'Robotriq Team' : 'Mine Power Team',
+      company: resolvedCompany,
       message: String(message).trim(),
       messageType,
       eventType,
@@ -97,5 +127,7 @@ async function postTeamEvent({
 
 module.exports = {
   resolveActor,
-  postTeamEvent
+  postTeamEvent,
+  normalizeChatCompany,
+  isPrabhakaranUser
 };

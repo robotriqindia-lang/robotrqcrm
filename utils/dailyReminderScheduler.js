@@ -50,63 +50,99 @@ async function checkAndSendDailyReminders() {
 
     // ☀️ Morning 09:00 AM IST Reminder (triggers once during 09:00 - 09:59 AM IST)
     if (hour === 9) {
-      const alreadySent = await ChatMessage.findOne({
-        eventType: 'morning_reminder',
-        'eventData.reminderDate': todayIST
-      }).lean();
+      const [alreadyMinePower, alreadyRobotriq] = await Promise.all([
+        ChatMessage.findOne({
+          eventType: 'morning_reminder',
+          'eventData.reminderDate': todayIST,
+          $or: [{ company: 'Mine Power' }, { company: { $exists: false } }]
+        }).lean(),
+        ChatMessage.findOne({
+          eventType: 'morning_reminder',
+          'eventData.reminderDate': todayIST,
+          company: 'Robotriq'
+        }).lean()
+      ]);
 
-      if (!alreadySent) {
+      if (!alreadyMinePower || !alreadyRobotriq) {
         const [wipCount, newCount] = await Promise.all([
           SalesLead.countDocuments({ status: { $in: ['Work in progress', 'Work in Process', 'In Progress'] } }),
           SalesLead.countDocuments({ status: { $in: ['New', 'Followup Leads'] } })
         ]);
 
-        const msg = `☀️ Good Morning Team! (09:00 AM Reminder): Please Check-In on duty, start Travel/Work timers for active enquiries (${wipCount} In Progress • ${newCount} New/Follow-ups), and update your daily tasks!`;
+        const mpMsg = `☀️ Good Morning Team! (09:00 AM Reminder): Please Check-In on duty, start Travel/Work timers for active enquiries (${wipCount} In Progress • ${newCount} New/Follow-ups), and update your daily tasks!`;
+        const rqMsg = `☀️ Good Morning Robotriq Team! (09:00 AM Reminder): Please Check-In on duty, review today's batches/certificates, follow up admission & corporate leads, and update your assigned tasks!`;
 
-        await postTeamEvent({
-          eventType: 'morning_reminder',
-          message: msg,
-          eventData: { reminderDate: todayIST, slot: '09:00 AM', wipCount, newCount },
-          senderIdOverride: 'system_reminder',
-          senderNameOverride: 'Mine Power Reminder',
-          senderRoleOverride: 'system'
-        });
+        if (!alreadyMinePower) {
+          await postTeamEvent({
+            company: 'Mine Power',
+            eventType: 'morning_reminder',
+            message: mpMsg,
+            eventData: { reminderDate: todayIST, slot: '09:00 AM', wipCount, newCount },
+            senderIdOverride: 'system_reminder',
+            senderNameOverride: 'Mine Power Reminder',
+            senderRoleOverride: 'system'
+          });
+          await notifyAllStaff('morning_reminder', '☀️ 09:00 AM Daily Reminder', mpMsg, todayIST);
+        }
 
-        await notifyAllStaff(
-          'morning_reminder',
-          '☀️ 09:00 AM Daily Reminder',
-          msg,
-          todayIST
-        );
+        if (!alreadyRobotriq) {
+          await postTeamEvent({
+            company: 'Robotriq',
+            eventType: 'morning_reminder',
+            message: rqMsg,
+            eventData: { reminderDate: todayIST, slot: '09:00 AM' },
+            senderIdOverride: 'system_reminder',
+            senderNameOverride: 'Robotriq Reminder',
+            senderRoleOverride: 'system'
+          });
+        }
         console.log(`✅ Sent 09:00 AM Morning Reminder for ${todayIST}`);
       }
     }
 
     // 🌙 Evening 08:00 PM IST Reminder (triggers once during 20:00 - 20:59 PM IST)
     if (hour === 20) {
-      const alreadySent = await ChatMessage.findOne({
-        eventType: 'evening_reminder',
-        'eventData.reminderDate': todayIST
-      }).lean();
-
-      if (!alreadySent) {
-        const msg = `🌙 Evening Wrap-Up Reminder (08:00 PM): Team, please submit your TSR / Work Reports, log today's expenses, update enquiry statuses, and complete your Check-Out!`;
-
-        await postTeamEvent({
+      const [alreadyMinePower, alreadyRobotriq] = await Promise.all([
+        ChatMessage.findOne({
           eventType: 'evening_reminder',
-          message: msg,
-          eventData: { reminderDate: todayIST, slot: '08:00 PM' },
-          senderIdOverride: 'system_reminder',
-          senderNameOverride: 'Mine Power Reminder',
-          senderRoleOverride: 'system'
-        });
+          'eventData.reminderDate': todayIST,
+          $or: [{ company: 'Mine Power' }, { company: { $exists: false } }]
+        }).lean(),
+        ChatMessage.findOne({
+          eventType: 'evening_reminder',
+          'eventData.reminderDate': todayIST,
+          company: 'Robotriq'
+        }).lean()
+      ]);
 
-        await notifyAllStaff(
-          'evening_reminder',
-          '🌙 08:00 PM Report & Check-Out Reminder',
-          msg,
-          todayIST
-        );
+      if (!alreadyMinePower || !alreadyRobotriq) {
+        const mpMsg = `🌙 Evening Wrap-Up Reminder (08:00 PM): Team, please submit your TSR / Work Reports, log today's expenses, update enquiry statuses, and complete your Check-Out!`;
+        const rqMsg = `🌙 Evening Wrap-Up Reminder (08:00 PM): Robotriq Team, please update your task statuses, log student attendance & issued certificates, and complete your Check-Out!`;
+
+        if (!alreadyMinePower) {
+          await postTeamEvent({
+            company: 'Mine Power',
+            eventType: 'evening_reminder',
+            message: mpMsg,
+            eventData: { reminderDate: todayIST, slot: '08:00 PM' },
+            senderIdOverride: 'system_reminder',
+            senderNameOverride: 'Mine Power Reminder',
+            senderRoleOverride: 'system'
+          });
+          await notifyAllStaff('evening_reminder', '🌙 08:00 PM Report & Check-Out Reminder', mpMsg, todayIST);
+        }
+
+        if (!alreadyRobotriq) {
+          await postTeamEvent({
+            company: 'Robotriq',
+            eventType: 'evening_reminder',
+            message: rqMsg,
+            eventData: { reminderDate: todayIST, slot: '08:00 PM' },
+            senderIdOverride: 'system_reminder',
+            senderNameOverride: 'Robotriq Reminder',
+            senderRoleOverride: 'system'
+          });
+        }
         console.log(`✅ Sent 08:00 PM Evening Reminder for ${todayIST}`);
       }
     }

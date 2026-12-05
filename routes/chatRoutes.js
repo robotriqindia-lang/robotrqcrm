@@ -3,12 +3,21 @@ const router = express.Router();
 const ChatMessage = require('../models/ChatMessage');
 const Notification = require('../models/Notification');
 const { protect } = require('../middleware/authMiddleware');
+const { normalizeChatCompany, isPrabhakaranUser } = require('../utils/teamChatHelper');
 
-// 1. Get all messages & events for the Unified Team Group Chat
+const buildCompanyFilter = (companyParam, req = null) => {
+  const company = normalizeChatCompany(companyParam, req);
+  if (company === 'Robotriq') {
+    return { company: 'Robotriq' };
+  }
+  return { $or: [{ company: 'Mine Power' }, { company: { $exists: false } }] };
+};
+
+// 1. Get all messages & events for the company-scoped Team Group Chat
 router.get('/messages', protect, async (req, res) => {
   try {
-    // Return all group chat messages and event logs in chronological order
-    const messages = await ChatMessage.find({})
+    const companyFilter = buildCompanyFilter(req.query.company, req);
+    const messages = await ChatMessage.find(companyFilter)
       .sort({ createdAt: 1 })
       .limit(300)
       .lean();
@@ -40,12 +49,16 @@ router.post('/send', protect, async (req, res) => {
       eventType = '', 
       eventData = {},
       receiverId = 'all', 
-      receiverName = 'Mine Power Team' 
+      receiverName,
+      company
     } = req.body;
 
     if (!message || !message.trim()) {
       return res.status(400).json({ success: false, message: 'Message content is required' });
     }
+
+    const resolvedCompany = normalizeChatCompany(company || req.query.company, req);
+    const resolvedReceiverName = receiverName || (resolvedCompany === 'Robotriq' ? 'Robotriq Team' : 'Mine Power Team');
 
     const senderIdStr = String(req.user._id || req.user.id || 'system');
     const senderName = req.user.fullName || req.user.name || 'Employee';
@@ -58,7 +71,8 @@ router.post('/send', protect, async (req, res) => {
       senderRole,
       senderPhoto,
       receiverId,
-      receiverName,
+      receiverName: resolvedReceiverName,
+      company: resolvedCompany,
       message: message.trim(),
       messageType,
       eventType,
@@ -79,13 +93,15 @@ router.post('/event', protect, async (req, res) => {
     const { 
       eventType, 
       message, 
-      eventData = {} 
+      eventData = {},
+      company
     } = req.body;
 
     if (!message || !message.trim()) {
       return res.status(400).json({ success: false, message: 'Event message is required' });
     }
 
+    const resolvedCompany = normalizeChatCompany(company || req.query.company, req);
     const senderIdStr = String(req.user._id || req.user.id || 'system');
     const senderName = req.user.fullName || req.user.name || 'Employee';
     const senderRole = req.user.role || 'employee';
@@ -97,7 +113,8 @@ router.post('/event', protect, async (req, res) => {
       senderRole,
       senderPhoto,
       receiverId: 'all',
-      receiverName: 'Mine Power Team',
+      receiverName: resolvedCompany === 'Robotriq' ? 'Robotriq Team' : 'Mine Power Team',
+      company: resolvedCompany,
       message: message.trim(),
       messageType: 'event',
       eventType: eventType || 'general_event',
@@ -116,8 +133,10 @@ router.post('/event', protect, async (req, res) => {
 router.put('/mark-read', protect, async (req, res) => {
   try {
     const userIdStr = String(req.user._id || req.user.id);
+    const companyFilter = buildCompanyFilter(req.query.company || req.body?.company, req);
     await ChatMessage.updateMany(
       {
+        ...companyFilter,
         readBy: { $ne: userIdStr }
       },
       {
@@ -134,7 +153,9 @@ router.put('/mark-read', protect, async (req, res) => {
 router.get('/unread', protect, async (req, res) => {
   try {
     const userIdStr = String(req.user._id || req.user.id);
+    const companyFilter = buildCompanyFilter(req.query.company, req);
     const unreadMessages = await ChatMessage.find({
+      ...companyFilter,
       senderId: { $ne: userIdStr },
       readBy: { $ne: userIdStr }
     }).sort({ createdAt: -1 });
@@ -146,6 +167,28 @@ router.get('/unread', protect, async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ success: false, count: 0 });
+  }
+});
+
+// 6. Delete a chat message/event (ONLY Prabhakaran ID permitted)
+router.delete('/message/:id', protect, async (req, res) => {
+  try {
+    if (!isPrabhakaranUser(req.user)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: Only Prabhakaran can delete chat messages'
+      });
+    }
+
+    const deleted = await ChatMessage.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Message not found' });
+    }
+
+    res.status(200).json({ success: true, message: 'Message deleted', deletedId: req.params.id });
+  } catch (error) {
+    console.error('Error deleting chat message:', error);
+    res.status(500).json({ success: false, message: 'Failed to delete message' });
   }
 });
 

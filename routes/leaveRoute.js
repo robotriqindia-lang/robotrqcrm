@@ -3,6 +3,8 @@ const router = express.Router();
 const Leave = require('../models/Leave');
 const User = require('../models/User');
 const { protect } = require('../middleware/authMiddleware');
+const { postTeamEvent } = require('../utils/teamChatHelper');
+const { inferUserCompany } = require('../utils/companyHelper');
 
 // 1. Submit Leave Request
 router.post('/request', protect, async (req, res) => {
@@ -26,6 +28,17 @@ router.post('/request', protect, async (req, res) => {
     });
 
     await newLeave.save();
+
+    const targetCompany = user.role === 'student' || inferUserCompany(user) !== 'Mine Power' ? 'Robotriq' : 'Mine Power';
+    await postTeamEvent({
+      req,
+      company: targetCompany,
+      eventType: 'leave_request',
+      message: `🗓️ ${user.fullName} submitted a leave request (${fromDate} to ${toDate})`,
+      eventData: { leaveId: newLeave._id, fromDate, toDate, status: 'Pending' },
+      senderNameOverride: user.fullName
+    });
+
     res.status(200).json({ 
       success: true, 
       message: "Leave Request Submitted Successfully! ✅",

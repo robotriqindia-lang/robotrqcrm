@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const RobotriqLead = require('../models/RobotriqLead');
 const Customer = require('../models/Customer');
+const { postTeamEvent } = require('../utils/teamChatHelper');
 
 // Helper to sync Customer data when Sale Created
 const syncCustomerSaleData = async (lead, saleData) => {
@@ -138,6 +139,16 @@ router.post('/', async (req, res) => {
             .populate('customer')
             .populate('assignedEmployee', 'fullName email');
 
+        const clientLabel = populatedLead.companyName || populatedLead.customerName || 'Client';
+        await postTeamEvent({
+            req,
+            company: 'Robotriq',
+            eventType: 'lead_added',
+            message: `🎯 New Robotriq Enquiry ${nextId}: ${clientLabel} (${populatedLead.status || 'New'})`,
+            eventData: { enquiryId: nextId, customer: clientLabel, status: populatedLead.status || 'New' },
+            senderNameOverride: populatedLead.assignedEmployee?.fullName || 'Robotriq Sales'
+        });
+
         res.status(201).json({ success: true, data: populatedLead });
     } catch (error) {
         console.error("Error creating Robotriq lead:", error);
@@ -193,6 +204,16 @@ router.put('/:id', async (req, res) => {
         if (payload.status === 'Sale Created' || (updatedLead && updatedLead.status === 'Sale Created')) {
             await syncCustomerSaleData(updatedLead, payload);
         }
+
+        const clientLabel = updatedLead.companyName || updatedLead.customerName || 'Client';
+        await postTeamEvent({
+            req,
+            company: 'Robotriq',
+            eventType: 'lead_updated',
+            message: `📝 Robotriq Enquiry ${updatedLead.enquiryId || ''} → ${updatedLead.status || 'Updated'} (${clientLabel})`,
+            eventData: { enquiryId: updatedLead.enquiryId || '', customer: clientLabel, status: updatedLead.status || '' },
+            senderNameOverride: updatedLead.assignedEmployee?.fullName || 'Robotriq Sales'
+        });
 
         res.status(200).json({ success: true, data: updatedLead });
     } catch (error) {

@@ -5,10 +5,11 @@ const Setting = require('../models/Setting');
 // GET all Security PINs
 router.get('/pins/all', async (req, res) => {
     try {
-        const [settingsPinDoc, amountEyePinDoc, robotriqSettingsPinDoc] = await Promise.all([
+        const [settingsPinDoc, amountEyePinDoc, robotriqSettingsPinDoc, robotriqEyePinDoc] = await Promise.all([
             Setting.findOne({ key: 'settings_pin' }),
             Setting.findOne({ key: 'amount_eye_pin' }),
-            Setting.findOne({ key: 'robotriq_settings_pin' })
+            Setting.findOne({ key: 'robotriq_settings_pin' }),
+            Setting.findOne({ key: 'robotriq_eye_pin' })
         ]);
 
         res.status(200).json({
@@ -16,7 +17,8 @@ router.get('/pins/all', async (req, res) => {
             data: {
                 settingsPin: settingsPinDoc ? String(settingsPinDoc.value) : '1990',
                 amountEyePin: amountEyePinDoc ? String(amountEyePinDoc.value) : '1990',
-                robotriqSettingsPin: robotriqSettingsPinDoc ? String(robotriqSettingsPinDoc.value) : '1990'
+                robotriqSettingsPin: robotriqSettingsPinDoc ? String(robotriqSettingsPinDoc.value) : '1990',
+                robotriqEyePin: robotriqEyePinDoc ? String(robotriqEyePinDoc.value) : '2580'
             }
         });
     } catch (err) {
@@ -28,7 +30,7 @@ router.get('/pins/all', async (req, res) => {
 // POST update Security PINs
 router.post('/pins/update', async (req, res) => {
     try {
-        const { settingsPin, amountEyePin, robotriqSettingsPin } = req.body;
+        const { settingsPin, amountEyePin, robotriqSettingsPin, robotriqEyePin } = req.body;
         const updates = [];
 
         if (settingsPin !== undefined && String(settingsPin).trim()) {
@@ -61,6 +63,16 @@ router.post('/pins/update', async (req, res) => {
             );
         }
 
+        if (robotriqEyePin !== undefined && String(robotriqEyePin).trim()) {
+            updates.push(
+                Setting.findOneAndUpdate(
+                    { key: 'robotriq_eye_pin' },
+                    { key: 'robotriq_eye_pin', value: String(robotriqEyePin).trim() },
+                    { upsert: true, new: true, setDefaultsOnInsert: true }
+                )
+            );
+        }
+
         await Promise.all(updates);
 
         res.status(200).json({
@@ -69,7 +81,8 @@ router.post('/pins/update', async (req, res) => {
             data: {
                 settingsPin: settingsPin ? String(settingsPin).trim() : undefined,
                 amountEyePin: amountEyePin ? String(amountEyePin).trim() : undefined,
-                robotriqSettingsPin: robotriqSettingsPin ? String(robotriqSettingsPin).trim() : undefined
+                robotriqSettingsPin: robotriqSettingsPin ? String(robotriqSettingsPin).trim() : undefined,
+                robotriqEyePin: robotriqEyePin ? String(robotriqEyePin).trim() : undefined
             }
         });
     } catch (err) {
@@ -81,14 +94,21 @@ router.post('/pins/update', async (req, res) => {
 // POST verify PIN
 router.post('/pins/verify', async (req, res) => {
     try {
-        const { pinType, pin } = req.body; // pinType: 'settings' | 'amount_eye' | 'robotriq_settings'
+        const { pinType, pin } = req.body; // pinType: 'settings' | 'amount_eye' | 'robotriq_settings' | 'robotriq_eye'
         const keyMap = {
             amount_eye: 'amount_eye_pin',
             robotriq_settings: 'robotriq_settings_pin',
+            robotriq_eye: 'robotriq_eye_pin',
             settings: 'settings_pin'
         };
+        const defaultPinMap = {
+            amount_eye: '1990',
+            robotriq_settings: '1990',
+            robotriq_eye: '2580',
+            settings: '1990'
+        };
         const key = keyMap[pinType] || 'settings_pin';
-        const defaultPin = '1990';
+        const defaultPin = defaultPinMap[pinType] || '1990';
 
         const setting = await Setting.findOne({ key });
         const validPin = (setting && setting.value) ? String(setting.value).trim() : defaultPin;

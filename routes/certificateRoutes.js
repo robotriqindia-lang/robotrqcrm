@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Certificate = require('../models/Certificate');
+const { postTeamEvent } = require('../utils/teamChatHelper');
 
 // GET all issued certificates (newest first)
 router.get('/', async (req, res) => {
@@ -40,6 +41,15 @@ router.post('/', async (req, res) => {
       payload,
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
+
+    await postTeamEvent({
+      req,
+      company: 'Robotriq',
+      eventType: 'certificate_issued',
+      message: `🎓 Certificate issued to ${payload.studentName} (${payload.courseName}) • UID: ${cleanUid}`,
+      eventData: { uid: cleanUid, studentName: payload.studentName, courseName: payload.courseName },
+      senderNameOverride: payload.issuedBy || 'Robotriq Certification'
+    });
 
     res.status(200).json({ success: true, data: saved, message: 'Certificate saved to history' });
   } catch (err) {

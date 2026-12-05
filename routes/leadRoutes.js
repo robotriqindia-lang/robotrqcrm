@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Lead = require('../models/Lead'); // உங்க மாடல் ஃபைல் பாத் சரியா இருக்கான்னு செக் பண்ணிக்கோங்க
+const { postTeamEvent } = require('../utils/teamChatHelper');
 
 // ==========================================
 // 1. எல்லா லீட்ஸையும் எடுக்க (GET All Leads)
@@ -46,6 +47,16 @@ router.post('/', async (req, res) => {
 
         const newLead = new Lead(req.body);
         const savedLead = await newLead.save();
+
+        await postTeamEvent({
+            req,
+            company: 'Robotriq',
+            eventType: 'lead_added',
+            message: `🎓 New Admission Lead: ${savedLead.name} (${savedLead.course}) • Managed by ${savedLead.managedBy}`,
+            eventData: { leadId: savedLead._id, course: savedLead.course, managedBy: savedLead.managedBy },
+            senderNameOverride: savedLead.managedBy || 'Robotriq Admissions'
+        });
+
         res.status(201).json({ success: true, data: savedLead, message: "Lead created successfully!" });
     } catch (err) {
         console.error("Error creating lead:", err);

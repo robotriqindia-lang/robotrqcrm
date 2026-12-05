@@ -4,6 +4,7 @@ const AdminQuotation = require('../models/AdminQuotation');
 const Lead = require('../models/Lead');
 const Customer = require('../models/Customer');
 const RobotriqLead = require('../models/RobotriqLead');
+const { resolveActor, postTeamEvent } = require('../utils/teamChatHelper');
 
 const getNextAdminQuotationNo = async (prefix = 'RQ') => {
     const currentYear = new Date().getFullYear();
@@ -77,6 +78,16 @@ router.post('/', async (req, res) => {
         if (!payload.robotriqLead) delete payload.robotriqLead;
 
         const newAdminQuotation = await AdminQuotation.create(payload);
+
+        const actor = await resolveActor(req, 'Robotriq Team');
+        const clientLabel = req.body.customData?.companyName || req.body.customData?.customerName || 'Client';
+        await postTeamEvent({
+            req,
+            company: 'Robotriq',
+            eventType: 'quotation_created',
+            message: `📄 ${actor.name} created Robotriq Quotation ${quotationNo} — ${clientLabel}`,
+            eventData: { quotationId: newAdminQuotation._id, quotationNo, customer: clientLabel }
+        });
         
         res.status(201).json({ success: true, data: newAdminQuotation });
     } catch (error) {
