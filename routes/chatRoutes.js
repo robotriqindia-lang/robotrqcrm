@@ -10,9 +10,21 @@ router.get('/messages', protect, async (req, res) => {
     // Return all group chat messages and event logs in chronological order
     const messages = await ChatMessage.find({})
       .sort({ createdAt: 1 })
-      .limit(300);
+      .limit(300)
+      .lean();
 
-    res.status(200).json({ success: true, data: messages });
+    const sanitized = messages.map((msg) => {
+      if (msg.eventType === 'bom_created' || msg.eventType === 'quotation_created') {
+        const cleanMsg = String(msg.message || '').replace(/\s*\((Sale|Net):\s*₹[^)]*\)/gi, '').trim();
+        const cleanData = msg.eventData ? { ...msg.eventData } : {};
+        delete cleanData.totalSaleAmount;
+        delete cleanData.netAmount;
+        return { ...msg, message: cleanMsg, eventData: cleanData };
+      }
+      return msg;
+    });
+
+    res.status(200).json({ success: true, data: sanitized });
   } catch (error) {
     console.error('Error fetching chat messages:', error);
     res.status(500).json({ success: false, message: 'Failed to load messages' });

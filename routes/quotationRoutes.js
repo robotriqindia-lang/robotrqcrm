@@ -78,22 +78,20 @@ router.post('/', async (req, res) => {
             ).populate('customer');
         }
 
-        // Auto-log Quotation Created into Team Chat with timestamp
+        // Auto-log Quotation Created into Team Chat with timestamp (no pricing/amount details)
         const actor = await resolveActor(req, 'Sales Team');
         const enqCode = leadDoc?.enquiryId || req.body.customData?.enquiryId || 'Enquiry';
         const custName = leadDoc?.companyName || leadDoc?.customerName || leadDoc?.customer?.companyName || leadDoc?.customer?.customerName || req.body.customData?.companyName || req.body.customData?.customerName || 'Customer';
-        const netAmt = Math.round(Number(newQuotation.netAmount || newQuotation.totalAmount || 0)).toLocaleString('en-IN');
         await postTeamEvent({
             req,
             eventType: 'quotation_created',
-            message: `📄 ${actor.name} created Quotation ${newQuotation.quotationNo} for ${enqCode} — ${custName} (Net: ₹${netAmt})`,
+            message: `📄 ${actor.name} created Quotation ${newQuotation.quotationNo} for ${enqCode} — ${custName}`,
             eventData: {
                 quotationId: newQuotation._id,
                 quotationNo: newQuotation.quotationNo,
                 leadId: leadDoc?._id || req.body.lead,
                 enquiryId: enqCode,
-                customer: custName,
-                netAmount: newQuotation.netAmount || newQuotation.totalAmount || 0
+                customer: custName
             }
         });
         

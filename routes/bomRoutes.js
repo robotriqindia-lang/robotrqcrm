@@ -32,21 +32,19 @@ router.post('/', async (req, res) => {
             ).populate('customer');
         }
 
-        // Auto-log BOM Created into Team Chat with timestamp
+        // Auto-log BOM Created into Team Chat with timestamp (no pricing/amount details)
         const actor = await resolveActor(req, 'Sales Team');
         const enqCode = leadDoc?.enquiryId || 'Enquiry';
         const custName = leadDoc?.companyName || leadDoc?.customerName || leadDoc?.customer?.companyName || leadDoc?.customer?.customerName || 'Customer';
-        const totalSale = Math.round(Number(newBOM.totalSaleAmount || 0)).toLocaleString('en-IN');
         await postTeamEvent({
             req,
             eventType: 'bom_created',
-            message: `🔧 ${actor.name} created BOM for ${enqCode} — ${custName} (Sale: ₹${totalSale})`,
+            message: `🔧 ${actor.name} created BOM for ${enqCode} — ${custName}`,
             eventData: {
                 bomId: newBOM._id,
                 leadId: leadDoc?._id || req.body.lead,
                 enquiryId: enqCode,
-                customer: custName,
-                totalSaleAmount: newBOM.totalSaleAmount || 0
+                customer: custName
             }
         });
 
