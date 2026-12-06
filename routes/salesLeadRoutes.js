@@ -4,25 +4,28 @@ const SalesLead = require('../models/SalesLead');
 const Customer = require('../models/Customer');
 const ServiceReport = require('../models/ServiceReport');
 const { resolveActor, postTeamEvent } = require('../utils/teamChatHelper');
+const { resolveRequestCompany, buildCompanyQuery } = require('../utils/companyHelper');
 
 // Helper to sync Customer data when Sale Created
 const syncCustomerSaleData = async (lead, saleData) => {
     try {
+        const custCompany = lead.company || 'Mine Power';
         let customerId = lead.customer;
-        // If not linked to Customer, find or create customer
+        // If not linked to Customer, find or create customer inside the lead's own company
         if (!customerId) {
             let cust = null;
             if (lead.phone && lead.phone.trim()) {
-                cust = await Customer.findOne({ phone: lead.phone.trim() });
+                cust = await Customer.findOne({ company: custCompany, phone: lead.phone.trim() });
             }
             if (!cust && lead.companyName && lead.companyName.trim()) {
-                cust = await Customer.findOne({ companyName: new RegExp(`^${lead.companyName.trim()}$`, 'i') });
+                cust = await Customer.findOne({ company: custCompany, companyName: new RegExp(`^${lead.companyName.trim()}$`, 'i') });
             }
             if (!cust && lead.customerName && lead.customerName.trim()) {
-                cust = await Customer.findOne({ customerName: new RegExp(`^${lead.customerName.trim()}$`, 'i') });
+                cust = await Customer.findOne({ company: custCompany, customerName: new RegExp(`^${lead.customerName.trim()}$`, 'i') });
             }
             if (!cust && (lead.customerName || lead.companyName)) {
                 cust = await Customer.create({
+                    company: custCompany,
                     companyName: lead.companyName || '',
                     customerName: lead.customerName || lead.companyName || 'Unknown Customer',
                     phone: lead.phone || '',
@@ -73,10 +76,11 @@ const syncCustomerSaleData = async (lead, saleData) => {
     }
 };
 
-// 1. Get all leads
+// 1. Get all leads (Company Scoped)
 router.get('/', async (req, res) => {
     try {
-        const leads = await SalesLead.find()
+        const filter = buildCompanyQuery(req);
+        const leads = await SalesLead.find(filter)
             .populate('customer')
             .populate('assignedEmployee')
             .populate('assignedEmployees')
@@ -125,7 +129,10 @@ router.post('/', async (req, res) => {
                     : `Lost Lead Reason: ${req.body.lostReason}`;
             }
         }
-        const newLead = await SalesLead.create({ ...req.body, enquiryId: nextId });
+        const resolvedCompany = (req.body.company === 'Mine Power' || req.body.company === 'Robotriq')
+            ? req.body.company
+            : resolveRequestCompany(req, 'Mine Power');
+        const newLead = await SalesLead.create({ ...req.body, company: resolvedCompany, enquiryId: nextId });
         if (newLead.status === 'Sale Created') {
             await syncCustomerSaleData(newLead, req.body);
         }
@@ -136,6 +143,7 @@ router.post('/', async (req, res) => {
         const scopeStr = newLead.application ? ` — ${newLead.application}` : '';
         await postTeamEvent({
             req,
+            company: resolvedCompany,
             eventType: 'enquiry_added',
             message: `🆕 ${actor.name} added Enquiry ${newLead.enquiryId} — ${custName}${scopeStr}`,
             eventData: {

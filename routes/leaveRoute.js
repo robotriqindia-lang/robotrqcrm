@@ -4,7 +4,7 @@ const Leave = require('../models/Leave');
 const User = require('../models/User');
 const { protect } = require('../middleware/authMiddleware');
 const { postTeamEvent } = require('../utils/teamChatHelper');
-const { inferUserCompany } = require('../utils/companyHelper');
+const { inferUserCompany, resolveRequestCompany, buildCompanyQuery } = require('../utils/companyHelper');
 
 // 1. Submit Leave Request
 router.post('/request', protect, async (req, res) => {
@@ -15,10 +15,12 @@ router.post('/request', protect, async (req, res) => {
     const user = await User.findById(userId);
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
+    const userCompany = user.role === 'student' || inferUserCompany(user) !== 'Mine Power' ? 'Robotriq' : 'Mine Power';
     const newLeave = new Leave({
       userId,
       userName: user.fullName,
       role: user.role,
+      company: userCompany,
       fromDate,
       toDate,
       reason,
@@ -29,10 +31,9 @@ router.post('/request', protect, async (req, res) => {
 
     await newLeave.save();
 
-    const targetCompany = user.role === 'student' || inferUserCompany(user) !== 'Mine Power' ? 'Robotriq' : 'Mine Power';
     await postTeamEvent({
       req,
-      company: targetCompany,
+      company: userCompany,
       eventType: 'leave_request',
       message: `🗓️ ${user.fullName} submitted a leave request (${fromDate} to ${toDate})`,
       eventData: { leaveId: newLeave._id, fromDate, toDate, status: 'Pending' },
@@ -66,13 +67,14 @@ router.delete('/clear/all', protect, async (req, res) => {
   }
 });
 
-// 3. Get All Leave Requests (Admin)
+// 3. Get All Leave Requests (Admin / Manager / Sales scoped by Company)
 router.get('/all', protect, async (req, res) => {
   try {
-    if (req.user.role !== 'admin') {
+    if (req.user.role !== 'admin' && req.user.role !== 'sales' && !req.user.dashboardPermissions?.fullAccess) {
       return res.status(403).json({ success: false, message: 'Access Denied' });
     }
-    const leaves = await Leave.find().sort({ createdAt: -1 });
+    const filter = buildCompanyQuery(req);
+    const leaves = await Leave.find(filter).sort({ createdAt: -1 });
     res.status(200).json({ success: true, data: leaves });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Server Error' });

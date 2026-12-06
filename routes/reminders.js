@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
+const { resolveRequestCompany } = require('../utils/companyHelper');
 
 // ==========================================
 // Reminder Schema (MongoDB)
@@ -45,6 +46,9 @@ const Reminder = mongoose.model('Reminder', reminderSchema);
 // ==========================================
 router.get('/', async (req, res) => {
     try {
+        if (resolveRequestCompany(req) === 'Mine Power') {
+            return res.json({ success: true, data: [], count: 0 });
+        }
         const reminders = await Reminder.find({ completed: false })
             .sort({ date: 1 }) // Date ascending order
             .populate('leadId', 'name mobile email'); // Lead details oda fetch

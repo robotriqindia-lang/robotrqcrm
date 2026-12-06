@@ -4,7 +4,7 @@ const Attendance = require('../models/Attendance');
 const User = require('../models/User');
 const { protect } = require('../middleware/authMiddleware');
 const mongoose = require('mongoose');
-const { inferUserCompany, matchesCompanyScope } = require('../utils/companyHelper');
+const { inferUserCompany, matchesCompanyScope, resolveRequestCompany } = require('../utils/companyHelper');
 
 // 1. IST Helper
 const getIST = () => {
@@ -39,7 +39,7 @@ const parseTimeToMinutes = (timeStr) => {
 router.get('/logs', async (req, res) => {
   try {
     const limit = parseInt(req.query.limit, 10) || 1000;
-    const companyQuery = String(req.query.company || '').trim();
+    const companyQuery = resolveRequestCompany(req);
     const [logs, users] = await Promise.all([
       Attendance.find().sort({ createdAt: -1 }).limit(limit),
       User.find({}, '_id empId email role company').lean()
@@ -347,7 +347,7 @@ router.post('/forgot-checkout', async (req, res) => {
 router.get('/forgot-requests', async (req, res) => {
   try {
     const db = mongoose.connection;
-    const companyQuery = String(req.query.company || '').trim();
+    const companyQuery = resolveRequestCompany(req);
     const [requests, users] = await Promise.all([
       db.collection('forgotcheckouts').find({}).sort({ createdAt: -1 }).toArray(),
       User.find({}, '_id empId email role company').lean()

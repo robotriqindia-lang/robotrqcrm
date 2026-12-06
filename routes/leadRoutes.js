@@ -2,12 +2,16 @@ const express = require('express');
 const router = express.Router();
 const Lead = require('../models/Lead'); // உங்க மாடல் ஃபைல் பாத் சரியா இருக்கான்னு செக் பண்ணிக்கோங்க
 const { postTeamEvent } = require('../utils/teamChatHelper');
+const { resolveRequestCompany } = require('../utils/companyHelper');
 
 // ==========================================
 // 1. எல்லா லீட்ஸையும் எடுக்க (GET All Leads)
 // ==========================================
 router.get('/', async (req, res) => {
     try {
+        if (resolveRequestCompany(req) === 'Mine Power') {
+            return res.status(200).json({ success: true, data: [] });
+        }
         const leads = await Lead.find().sort({ createdAt: -1 });
         res.status(200).json({ success: true, data: leads });
     } catch (err) {

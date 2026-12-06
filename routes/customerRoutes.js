@@ -1,11 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const Customer = require('../models/Customer');
+const { resolveRequestCompany } = require('../utils/companyHelper');
 
-// 1. Get all customers (with optional ?company= filter)
+// 1. Get all customers (with strict workspace / query ?company= separation)
 router.get('/', async (req, res) => {
     try {
-        const companyQuery = String(req.query.company || '').trim();
+        const companyQuery = resolveRequestCompany(req);
         const filter = (companyQuery === 'Mine Power' || companyQuery === 'Robotriq')
             ? { company: companyQuery }
             : {};
@@ -31,7 +32,9 @@ router.post('/', async (req, res) => {
             return res.status(400).json({ success: false, message: "Office / Billing Address is required" });
         }
         
-        const resolvedCompany = (company === 'Mine Power' || company === 'Robotriq') ? company : '';
+        const resolvedCompany = (company === 'Mine Power' || company === 'Robotriq')
+            ? company
+            : resolveRequestCompany(req, 'Mine Power');
         const newCustomer = await Customer.create({
             company: resolvedCompany,
             companyName: companyName || '',

@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const blacklist = require("../controllers/Utils/Blacklist"); 
 const mongoose = require('mongoose');
-const { inferUserCompany } = require('../utils/companyHelper');
+const { inferUserCompany, resolveRequestCompany } = require('../utils/companyHelper');
 
 // 📌 1. REGISTER: மாணவர் அல்லது ஊழியர்களைப் பதிவு செய்ய
 exports.register = async (req, res) => {
@@ -218,6 +218,10 @@ exports.login = async (req, res) => {
 // 📌 3. GET STUDENTS: அனைத்து மாணவர்களின் பட்டியலை எடுக்க
 exports.getStudents = async (req, res) => {
     try {
+        const companyQuery = resolveRequestCompany(req);
+        if (companyQuery === 'Mine Power') {
+            return res.json({ success: true, data: [] });
+        }
         const students = await User.find({ role: 'student' }).select('-password').sort({ createdAt: -1 });
         res.json({ success: true, data: students });
     } catch (error) {
@@ -229,7 +233,7 @@ exports.getStudents = async (req, res) => {
 exports.getEmployees = async (req, res) => {
     try {
         const employees = await User.find({ role: { $in: ['employee', 'manager', 'sales'] } }).select('-password').sort({ createdAt: -1 });
-        const companyQuery = String(req.query.company || '').trim();
+        const companyQuery = resolveRequestCompany(req);
         const enriched = employees.map(emp => {
             const obj = emp.toObject();
             obj.company = inferUserCompany(obj);

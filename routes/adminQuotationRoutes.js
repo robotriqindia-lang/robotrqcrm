@@ -5,6 +5,7 @@ const Lead = require('../models/Lead');
 const Customer = require('../models/Customer');
 const RobotriqLead = require('../models/RobotriqLead');
 const { resolveActor, postTeamEvent } = require('../utils/teamChatHelper');
+const { resolveRequestCompany } = require('../utils/companyHelper');
 
 const getNextAdminQuotationNo = async (prefix = 'RQ') => {
     const currentYear = new Date().getFullYear();
@@ -37,6 +38,9 @@ const getNextAdminQuotationNo = async (prefix = 'RQ') => {
 
 router.get('/', async (req, res) => {
     try {
+        if (resolveRequestCompany(req) === 'Mine Power') {
+            return res.status(200).json({ success: true, data: [] });
+        }
         const quotations = await AdminQuotation.find()
             .populate('lead')
             .populate('customer')

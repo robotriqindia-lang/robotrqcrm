@@ -5,6 +5,7 @@ const ServiceReport = require('../models/ServiceReport');
 const SalesLead = require('../models/SalesLead');
 const Customer = require('../models/Customer');
 const { resolveActor, postTeamEvent } = require('../utils/teamChatHelper');
+const { resolveRequestCompany } = require('../utils/companyHelper');
 
 // Helper to auto-generate next Report No: MP/TSR/YYYY/001
 const generateNextReportNo = async () => {
@@ -60,10 +61,14 @@ const isInProgressStatus = (statusStr) => {
     return s === 'in progress' || s === 'work in progress' || s === 'work in process' || s === 'in process' || s === 'wip' || s.includes('progress') || s.includes('process');
 };
 
-// Core Helper: Aggregate & unify Service & Project Enquiries with ServiceReports
-const getUnifiedServices = async () => {
-    // 1. Fetch all SalesLeads of type 'service' or 'project' (or assigned to employees)
+// Core Helper: Aggregate & unify Service & Project Enquiries with ServiceReports (Company Scoped)
+const getUnifiedServices = async (companyFilter = '') => {
+    const companyCond = (companyFilter === 'Mine Power' || companyFilter === 'Robotriq')
+        ? { company: companyFilter }
+        : {};
+    // 1. Fetch company SalesLeads of type 'service' or 'project' (or assigned to employees)
     const leads = await SalesLead.find({ 
+        ...companyCond,
         $or: [
             { type: { $in: ['service', 'project', 'Service', 'Project'] } },
             { assignedEmployee: { $exists: true, $ne: null } },
@@ -71,8 +76,8 @@ const getUnifiedServices = async () => {
         ]
     }).populate('assignedEmployee customer assignedEmployees').lean();
 
-    // 2. Fetch all ServiceReports
-    const reports = await ServiceReport.find()
+    // 2. Fetch company ServiceReports
+    const reports = await ServiceReport.find(companyCond)
         .populate('assignedTo customerId assignedEmployees')
         .lean();
 
@@ -216,7 +221,7 @@ const getUnifiedServices = async () => {
 // GET: Summary Statistics (Active, Completed, Services, Projects, Hours)
 router.get('/stats', async (req, res) => {
     try {
-        const unified = await getUnifiedServices();
+        const unified = await getUnifiedServices(resolveRequestCompany(req));
         
         let totalHours = 0;
         unified.forEach(item => {
@@ -250,7 +255,7 @@ router.get('/stats', async (req, res) => {
 router.get('/', async (req, res) => {
     try {
         const { search, status, category, workType, engineerId, dateFrom, dateTo } = req.query;
-        let list = await getUnifiedServices();
+        let list = await getUnifiedServices(resolveRequestCompany(req));
 
         // 1. Filter by Category (active vs completed)
         if (category && category !== 'all') {
@@ -381,8 +386,13 @@ router.post('/create-work', async (req, res) => {
             : (assignedEmployee ? [assignedEmployee] : []);
         const primaryAssigned = assignedEmployee || (resolvedAssignedEmployees[0] || null);
 
+        const resolvedCompany = (req.body.company === 'Mine Power' || req.body.company === 'Robotriq')
+            ? req.body.company
+            : resolveRequestCompany(req, 'Mine Power');
+
         // 1. Create SalesLead record as the master enquiry
         const leadPayload = {
+            company: resolvedCompany,
             enquiryId: nextEnqId,
             customer: customerId || null,
             customerName: customerName || companyName || 'Customer',
@@ -408,6 +418,7 @@ router.post('/create-work', async (req, res) => {
         const scopeLabel = machineName || projectScope ? ` — ${machineName || projectScope}` : '';
         await postTeamEvent({
             req,
+            company: resolvedCompany,
             eventType: 'enquiry_added',
             message: `🆕 ${actor.name} added ${workType === 'project' ? 'Project' : 'Service'} Enquiry ${nextEnqId} — ${custLabel}${scopeLabel}`,
             eventData: {
@@ -757,6 +768,7 @@ const completeServiceHandler = async (req, res) => {
                 // Create a completed ServiceReport so history and TSR exist
                 const nextReportNo = await generateNextReportNo();
                 updated = await ServiceReport.create({
+                    company: lead.company || resolveRequestCompany(req, 'Mine Power'),
                     reportNo: nextReportNo,
                     enquiryId: lead.enquiryId || '',
                     leadId: lead._id,

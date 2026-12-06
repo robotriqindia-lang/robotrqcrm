@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Schedule = require('../models/Schedule');
+const { resolveRequestCompany } = require('../utils/companyHelper');
 
 // 🚀 Save or Update Schedule
 router.post('/save', async (req, res) => {
@@ -58,6 +59,9 @@ router.get('/:groupName', async (req, res) => {
 
 router.get('/', async (req, res) => {
     try {
+        if (resolveRequestCompany(req) === 'Mine Power') {
+            return res.json({ success: true, data: [] });
+        }
         const schedules = await Schedule.find();
         res.json({ success: true, data: schedules });
     } catch (error) {

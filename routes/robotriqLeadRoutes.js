@@ -3,25 +3,27 @@ const router = express.Router();
 const RobotriqLead = require('../models/RobotriqLead');
 const Customer = require('../models/Customer');
 const { postTeamEvent } = require('../utils/teamChatHelper');
+const { resolveRequestCompany } = require('../utils/companyHelper');
 
 // Helper to sync Customer data when Sale Created
 const syncCustomerSaleData = async (lead, saleData) => {
     try {
         let customerId = lead.customer?._id || lead.customer;
-        // If not linked to Customer, find or create customer
+        // If not linked to Customer, find or create customer in Robotriq workspace
         if (!customerId) {
             let cust = null;
             if (lead.phone && lead.phone.trim()) {
-                cust = await Customer.findOne({ phone: lead.phone.trim() });
+                cust = await Customer.findOne({ company: 'Robotriq', phone: lead.phone.trim() });
             }
             if (!cust && lead.companyName && lead.companyName.trim()) {
-                cust = await Customer.findOne({ companyName: new RegExp(`^${lead.companyName.trim()}$`, 'i') });
+                cust = await Customer.findOne({ company: 'Robotriq', companyName: new RegExp(`^${lead.companyName.trim()}$`, 'i') });
             }
             if (!cust && lead.customerName && lead.customerName.trim()) {
-                cust = await Customer.findOne({ customerName: new RegExp(`^${lead.customerName.trim()}$`, 'i') });
+                cust = await Customer.findOne({ company: 'Robotriq', customerName: new RegExp(`^${lead.customerName.trim()}$`, 'i') });
             }
             if (!cust && (lead.customerName || lead.companyName)) {
                 cust = await Customer.create({
+                    company: 'Robotriq',
                     companyName: lead.companyName || '',
                     customerName: lead.customerName || lead.companyName || 'Unknown Customer',
                     phone: lead.phone || '',
@@ -72,9 +74,13 @@ const syncCustomerSaleData = async (lead, saleData) => {
     }
 };
 
-// 1. Get all Robotriq leads
+// 1. Get all Robotriq leads (only inside Robotriq workspace)
 router.get('/', async (req, res) => {
     try {
+        const company = resolveRequestCompany(req);
+        if (company === 'Mine Power') {
+            return res.status(200).json({ success: true, data: [] });
+        }
         const leads = await RobotriqLead.find()
             .populate('customer')
             .populate('assignedEmployee', 'fullName email')

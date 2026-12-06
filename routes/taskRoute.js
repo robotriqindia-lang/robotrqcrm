@@ -3,7 +3,7 @@ const router = express.Router();
 const Task = require('../models/Task');
 const User = require('../models/User');
 const { postTeamEvent } = require('../utils/teamChatHelper');
-const { inferUserCompany } = require('../utils/companyHelper');
+const { inferUserCompany, buildCompanyQuery, resolveRequestCompany } = require('../utils/companyHelper');
 
 // 1. Assign Task
 router.post('/assign', async (req, res) => {
@@ -13,10 +13,12 @@ router.post('/assign', async (req, res) => {
     const user = await User.findById(userId);
     if (!user) return res.status(404).json({ success: false, message: "User not found! ❌" });
 
+    const targetCompany = user.role === 'student' || inferUserCompany(user) !== 'Mine Power' ? 'Robotriq' : 'Mine Power';
     const newTask = new Task({
       assignedTo: userId,
       userName: user.fullName,
       role: user.role,
+      company: targetCompany,
       title,
       description,
       dueDate,
@@ -25,7 +27,6 @@ router.post('/assign', async (req, res) => {
 
     await newTask.save();
 
-    const targetCompany = user.role === 'student' || inferUserCompany(user) !== 'Mine Power' ? 'Robotriq' : 'Mine Power';
     await postTeamEvent({
       req,
       company: targetCompany,
@@ -42,10 +43,11 @@ router.post('/assign', async (req, res) => {
   }
 });
 
-// 2. Get All Tasks (Admin)
+// 2. Get All Tasks (Scoped by Company)
 router.get('/all', async (req, res) => {
   try {
-    const tasks = await Task.find().sort({ createdAt: -1 });
+    const filter = buildCompanyQuery(req);
+    const tasks = await Task.find(filter).sort({ createdAt: -1 });
     res.status(200).json({ success: true, data: tasks });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Server Error' });

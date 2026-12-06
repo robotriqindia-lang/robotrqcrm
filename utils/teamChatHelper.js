@@ -4,7 +4,13 @@ const User = require('../models/User');
 const { inferUserCompany } = require('./companyHelper');
 
 function normalizeChatCompany(companyInput, req = null) {
-  const raw = String(companyInput || req?.body?.company || req?.query?.company || '').trim();
+  const raw = String(
+    companyInput ||
+    req?.body?.company ||
+    req?.query?.company ||
+    req?.headers?.['x-workspace-company'] ||
+    ''
+  ).trim();
   if (raw === 'Robotriq') return 'Robotriq';
   if (raw === 'Mine Power') return 'Mine Power';
   if (req?.user) {

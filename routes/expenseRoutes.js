@@ -1,7 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const Expense = require('../models/Expense');
+const User = require('../models/User');
 const dashboardRoutes = require('./dashboardRoutes');
+const { inferUserCompany, resolveRequestCompany, buildCompanyQuery } = require('../utils/companyHelper');
 
 // GET: Fetch expenses for a specific employee
 router.get('/employee/:employeeId', async (req, res) => {
@@ -19,10 +21,11 @@ router.get('/employee/:employeeId', async (req, res) => {
     }
 });
 
-// GET: Fetch all employee expenses (Admin View)
+// GET: Fetch all employee expenses (Scoped by Company)
 router.get('/', async (req, res) => {
     try {
-        const expenses = await Expense.find().sort({ date: -1, createdAt: -1 });
+        const filter = buildCompanyQuery(req);
+        const expenses = await Expense.find(filter).sort({ date: -1, createdAt: -1 });
         res.json({ success: true, data: expenses });
     } catch (err) {
         console.error("GET Expense Error:", err);
@@ -32,16 +35,27 @@ router.get('/', async (req, res) => {
 
 // POST: Submit a new employee expense (Employee Dashboard) or Allocation (Admin)
 router.post('/', async (req, res) => {
-    const { employeeId, employeeName, date, description, amount, type, category, paymentMode } = req.body;
+    const { employeeId, employeeName, date, description, amount, type, category, paymentMode, company } = req.body;
     
     if (!employeeId || !employeeName || !date || !description || !amount) {
         return res.status(400).json({ success: false, message: "All fields are required!" });
     }
 
     try {
+        let resolvedCompany = (company === 'Mine Power' || company === 'Robotriq') ? company : '';
+        if (!resolvedCompany && employeeId) {
+            const emp = await User.findById(employeeId).select('company empId email role').lean().catch(() => null);
+            const inferred = emp ? inferUserCompany(emp) : '';
+            if (inferred === 'Mine Power' || inferred === 'Robotriq') resolvedCompany = inferred;
+        }
+        if (!resolvedCompany) {
+            resolvedCompany = resolveRequestCompany(req, 'Mine Power');
+        }
+
         const newExpense = new Expense({
             employeeId,
             employeeName,
+            company: resolvedCompany,
             date,
             description,
             amount: Number(amount),

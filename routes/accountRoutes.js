@@ -1,11 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const Account = require('../models/Account'); // உங்க Model இருக்குற சரியான Path-ஐ குடுங்க
+const { resolveRequestCompany, buildCompanyQuery } = require('../utils/companyHelper');
 
 // 🚀 1. எல்லா Income/Expense டேட்டாவையும் எடுக்க (GET)
 router.get('/', async (req, res) => {
     try {
-        const transactions = await Account.find().sort({ createdAt: -1 });
+        const filter = buildCompanyQuery(req);
+        const transactions = await Account.find(filter).sort({ createdAt: -1 });
         res.json({ success: true, data: transactions });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
@@ -14,13 +16,17 @@ router.get('/', async (req, res) => {
 
 // 🚀 2. புதுசா ஒரு Income அல்லது Expense ஆட் பண்ண (POST)
 router.post('/', async (req, res) => {
-    const { type, date, desc, amount } = req.body;
+    const { type, date, desc, amount, company } = req.body;
+    const resolvedCompany = (company === 'Mine Power' || company === 'Robotriq')
+        ? company
+        : resolveRequestCompany(req, 'Robotriq');
     
     const newEntry = new Account({
         type,
         date,
         desc,
-        amount
+        amount,
+        company: resolvedCompany
     });
 
     try {

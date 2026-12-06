@@ -3,10 +3,12 @@ const router = express.Router();
 const BOM = require('../models/BOM');
 const SalesLead = require('../models/SalesLead');
 const { resolveActor, postTeamEvent } = require('../utils/teamChatHelper');
+const { resolveRequestCompany, buildCompanyQuery } = require('../utils/companyHelper');
 
 router.get('/', async (req, res) => {
     try {
-        const boms = await BOM.find()
+        const filter = buildCompanyQuery(req);
+        const boms = await BOM.find(filter)
             .populate({
                 path: 'lead',
                 populate: { path: 'customer' }
@@ -21,7 +23,10 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
     try {
-        const newBOM = await BOM.create(req.body);
+        const resolvedCompany = (req.body.company === 'Mine Power' || req.body.company === 'Robotriq')
+            ? req.body.company
+            : resolveRequestCompany(req, 'Mine Power');
+        const newBOM = await BOM.create({ ...req.body, company: resolvedCompany });
         let leadDoc = null;
         // Automatically update lead status
         if (req.body.lead) {
@@ -38,6 +43,7 @@ router.post('/', async (req, res) => {
         const custName = leadDoc?.companyName || leadDoc?.customerName || leadDoc?.customer?.companyName || leadDoc?.customer?.customerName || 'Customer';
         await postTeamEvent({
             req,
+            company: resolvedCompany,
             eventType: 'bom_created',
             message: `🔧 ${actor.name} created BOM for ${enqCode} — ${custName}`,
             eventData: {

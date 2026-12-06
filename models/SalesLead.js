@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const salesLeadSchema = new mongoose.Schema({
+    company: { type: String, enum: ['Mine Power', 'Robotriq'], default: 'Mine Power' },
     enquiryId: { type: String, unique: true }, // e.g., ENQ-001
     customer: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer' },
     customerName: { type: String, required: true, trim: true },

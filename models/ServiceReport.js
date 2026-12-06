@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const serviceReportSchema = new mongoose.Schema({
+    company: { type: String, enum: ['Mine Power', 'Robotriq'], default: 'Mine Power' },
     reportNo: { type: String, unique: true, required: true }, // e.g. MP/TSR/2026/001
     workAuthNo: { type: String, default: '' },
     enquiryId: { type: String, default: '' }, // e.g. ENQ-030

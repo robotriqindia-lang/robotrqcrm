@@ -10,6 +10,11 @@ const expenseSchema = new mongoose.Schema({
         type: String,
         required: true
     },
+    company: {
+        type: String,
+        enum: ['Mine Power', 'Robotriq'],
+        default: 'Mine Power'
+    },
     date: {
         type: String,
         required: true

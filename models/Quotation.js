@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const quotationSchema = new mongoose.Schema({
+    company: { type: String, enum: ['Mine Power', 'Robotriq'], default: 'Mine Power' },
     quotationNo: { type: String, unique: true }, // e.g., MP/2026/310
     lead: { type: mongoose.Schema.Types.ObjectId, ref: 'SalesLead', required: true },
     date: { type: Date, default: Date.now },

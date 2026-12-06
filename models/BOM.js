@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const bomSchema = new mongoose.Schema({
+    company: { type: String, enum: ['Mine Power', 'Robotriq'], default: 'Mine Power' },
     lead: { type: mongoose.Schema.Types.ObjectId, ref: 'SalesLead', required: true },
     items: [{
         item: { type: mongoose.Schema.Types.ObjectId, ref: 'Item' },

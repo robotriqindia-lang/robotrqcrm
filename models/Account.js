@@ -18,6 +18,11 @@ const accountSchema = new mongoose.Schema({
         type: Number, 
         required: true 
     },
+    company: {
+        type: String,
+        enum: ['Mine Power', 'Robotriq'],
+        default: 'Robotriq'
+    },
     status: {
         type: String,
         default: 'Pending',

@@ -1,11 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const Account = require('../models/Account'); // Path சரியா இருக்கான்னு பாத்துக்கோங்க
+const { resolveRequestCompany, buildCompanyQuery } = require('../utils/companyHelper');
 
-// ✅ 1. எல்லா Income/Expense டேட்டாவையும் எடுக்க (GET: /api/accounts)
+// ✅ 1. எல்லா Income/Expense டேட்டாவையும் எடுக்க (GET: /api/accounts - Company Scoped)
 router.get('/', async (req, res) => {
     try {
-        const transactions = await Account.find().sort({ createdAt: -1 });
+        const filter = buildCompanyQuery(req);
+        const transactions = await Account.find(filter).sort({ createdAt: -1 });
         res.json({ success: true, data: transactions });
     } catch (err) {
         console.error("GET Error:", err);
@@ -15,17 +17,22 @@ router.get('/', async (req, res) => {
 
 // ✅ 2. புதுசா ஒரு ரெக்கார்ட் ஆட் பண்ண (POST: /api/accounts)
 router.post('/', async (req, res) => {
-    const { type, date, desc, amount } = req.body;
+    const { type, date, desc, amount, company } = req.body;
     
     if (!type || !date || !desc || !amount) {
         return res.status(400).json({ success: false, message: "All fields are required!" });
     }
 
+    const resolvedCompany = (company === 'Mine Power' || company === 'Robotriq')
+        ? company
+        : resolveRequestCompany(req, 'Robotriq');
+
     const newEntry = new Account({
         type,
         date,
         desc,
-        amount: Number(amount)
+        amount: Number(amount),
+        company: resolvedCompany
     });
 
     try {

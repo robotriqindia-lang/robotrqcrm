@@ -3,6 +3,7 @@ const router = express.Router();
 const Quotation = require('../models/Quotation');
 const SalesLead = require('../models/SalesLead');
 const { resolveActor, postTeamEvent } = require('../utils/teamChatHelper');
+const { resolveRequestCompany, buildCompanyQuery } = require('../utils/companyHelper');
 
 const getNextQuotationNo = async (prefix = 'MP') => {
     const currentYear = new Date().getFullYear();
@@ -35,7 +36,8 @@ const getNextQuotationNo = async (prefix = 'MP') => {
 
 router.get('/', async (req, res) => {
     try {
-        const quotations = await Quotation.find().populate('lead').populate('items.item').sort({ createdAt: -1 });
+        const filter = buildCompanyQuery(req);
+        const quotations = await Quotation.find(filter).populate('lead').populate('items.item').sort({ createdAt: -1 });
         res.status(200).json({ success: true, data: quotations });
     } catch (error) {
         res.status(500).json({ success: false, message: "Error fetching Quotations" });
@@ -66,6 +68,11 @@ router.post('/', async (req, res) => {
             if (payload.customData.netAmount !== undefined) payload.customData.netAmount = Math.round(Number(payload.customData.netAmount) || 0);
         }
         
+        const resolvedCompany = (req.body.company === 'Mine Power' || req.body.company === 'Robotriq')
+            ? req.body.company
+            : resolveRequestCompany(req, 'Mine Power');
+        payload.company = resolvedCompany;
+
         const newQuotation = await Quotation.create(payload);
         
         // Auto update lead status
@@ -84,6 +91,7 @@ router.post('/', async (req, res) => {
         const custName = leadDoc?.companyName || leadDoc?.customerName || leadDoc?.customer?.companyName || leadDoc?.customer?.customerName || req.body.customData?.companyName || req.body.customData?.customerName || 'Customer';
         await postTeamEvent({
             req,
+            company: resolvedCompany,
             eventType: 'quotation_created',
             message: `📄 ${actor.name} created Quotation ${newQuotation.quotationNo} for ${enqCode} — ${custName}`,
             eventData: {

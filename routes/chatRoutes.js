@@ -10,7 +10,7 @@ const buildCompanyFilter = (companyParam, req = null) => {
   if (company === 'Robotriq') {
     return { company: 'Robotriq' };
   }
-  return { $or: [{ company: 'Mine Power' }, { company: { $exists: false } }] };
+  return { company: 'Mine Power' };
 };
 
 // 1. Get all messages & events for the company-scoped Team Group Chat

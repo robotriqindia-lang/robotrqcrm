@@ -2,10 +2,14 @@ const express = require('express');
 const router = express.Router();
 const Certificate = require('../models/Certificate');
 const { postTeamEvent } = require('../utils/teamChatHelper');
+const { resolveRequestCompany } = require('../utils/companyHelper');
 
 // GET all issued certificates (newest first)
 router.get('/', async (req, res) => {
   try {
+    if (resolveRequestCompany(req) === 'Mine Power') {
+      return res.status(200).json({ success: true, data: [] });
+    }
     const certificates = await Certificate.find().sort({ createdAt: -1 });
     res.status(200).json({ success: true, data: certificates });
   } catch (err) {

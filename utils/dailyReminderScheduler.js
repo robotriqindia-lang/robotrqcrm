@@ -4,6 +4,7 @@ const Notification = require('../models/Notification');
 const User = require('../models/User');
 const SalesLead = require('../models/SalesLead');
 const { postTeamEvent } = require('./teamChatHelper');
+const { matchesCompanyScope } = require('./companyHelper');
 
 let schedulerTimer = null;
 let isChecking = false;
@@ -18,20 +19,23 @@ const getISTParts = () => {
   };
 };
 
-async function notifyAllStaff(type, title, message, reminderDate) {
+async function notifyAllStaff(company, type, title, message, reminderDate) {
   try {
     const staff = await User.find({
-      role: { $in: ['employee', 'manager', 'sales', 'admin'] }
-    }).select('_id').lean();
+      role: { $in: ['employee', 'manager', 'sales', 'admin'] },
+      isActive: { $ne: false }
+    }).select('_id company empId email role').lean();
 
-    if (!staff.length) return;
+    const scopedStaff = staff.filter(u => matchesCompanyScope(u, company));
+    if (!scopedStaff.length) return;
     await Notification.insertMany(
-      staff.map(u => ({
+      scopedStaff.map(u => ({
         userId: u._id,
+        company,
         type,
         title,
         message,
-        data: { reminderDate, isDailyReminder: true },
+        data: { reminderDate, isDailyReminder: true, company },
         read: false,
         createdAt: new Date()
       }))
@@ -82,7 +86,7 @@ async function checkAndSendDailyReminders() {
             senderNameOverride: 'Mine Power Reminder',
             senderRoleOverride: 'system'
           });
-          await notifyAllStaff('morning_reminder', '☀️ 09:00 AM Daily Reminder', mpMsg, todayIST);
+          await notifyAllStaff('Mine Power', 'morning_reminder', '☀️ 09:00 AM Daily Reminder', mpMsg, todayIST);
         }
 
         if (!alreadyRobotriq) {
@@ -95,6 +99,7 @@ async function checkAndSendDailyReminders() {
             senderNameOverride: 'Robotriq Reminder',
             senderRoleOverride: 'system'
           });
+          await notifyAllStaff('Robotriq', 'morning_reminder', '☀️ Robotriq 09:00 AM Daily Reminder', rqMsg, todayIST);
         }
         console.log(`✅ Sent 09:00 AM Morning Reminder for ${todayIST}`);
       }
@@ -129,7 +134,7 @@ async function checkAndSendDailyReminders() {
             senderNameOverride: 'Mine Power Reminder',
             senderRoleOverride: 'system'
           });
-          await notifyAllStaff('evening_reminder', '🌙 08:00 PM Report & Check-Out Reminder', mpMsg, todayIST);
+          await notifyAllStaff('Mine Power', 'evening_reminder', '🌙 08:00 PM Report & Check-Out Reminder', mpMsg, todayIST);
         }
 
         if (!alreadyRobotriq) {
@@ -142,6 +147,7 @@ async function checkAndSendDailyReminders() {
             senderNameOverride: 'Robotriq Reminder',
             senderRoleOverride: 'system'
           });
+          await notifyAllStaff('Robotriq', 'evening_reminder', '🌙 Robotriq 08:00 PM Report & Check-Out Reminder', rqMsg, todayIST);
         }
         console.log(`✅ Sent 08:00 PM Evening Reminder for ${todayIST}`);
       }
