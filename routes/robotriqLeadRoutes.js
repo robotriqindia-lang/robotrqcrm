@@ -95,24 +95,32 @@ router.get('/', async (req, res) => {
 // 2. Create new Robotriq lead (Auto-generate enquiryId: RQ-ENQ-001)
 router.post('/', async (req, res) => {
     try {
-        // Find latest RQ-ENQ ID
-        const lastLead = await RobotriqLead.findOne({}, { enquiryId: 1 }).sort({ enquiryId: -1 });
-        let nextIdNumber = 1;
-        if (lastLead && lastLead.enquiryId && lastLead.enquiryId.startsWith('RQ-ENQ-')) {
-            const parts = lastLead.enquiryId.split('-');
-            const lastIdNum = parseInt(parts[parts.length - 1]);
-            if (!isNaN(lastIdNum)) {
-                nextIdNumber = lastIdNum + 1;
+        // Compute numeric max across all existing RQ-ENQ-xxx IDs to avoid string sort collisions
+        const existingEnqs = await RobotriqLead.find({}, { enquiryId: 1 }).lean();
+        let maxNum = 0;
+        for (const doc of existingEnqs) {
+            const match = String(doc.enquiryId || '').match(/RQ-ENQ-(\d+)/i);
+            if (match) {
+                const n = parseInt(match[1], 10);
+                if (!isNaN(n) && n > maxNum) maxNum = n;
             }
-        } else {
-            const count = await RobotriqLead.countDocuments();
-            nextIdNumber = count + 1;
         }
-        const nextId = `RQ-ENQ-${nextIdNumber.toString().padStart(3, '0')}`;
+        const nextId = `RQ-ENQ-${String(maxNum + 1).padStart(3, '0')}`;
 
         const payload = { ...req.body };
+        delete payload._id;
+        delete payload.enquiryId;
         if (!payload.assignedEmployee) delete payload.assignedEmployee;
         if (!payload.customer) delete payload.customer;
+
+        // Clean empty date strings so Mongoose Date casting never fails on ''
+        for (const dateField of ['enquiryDate', 'assignedDate', 'targetDate', 'saleCreatedDate', 'commitmentDate', 'lostDate', 'accountCompletedDate']) {
+            if (payload[dateField] === '' || payload[dateField] === null) {
+                delete payload[dateField];
+            }
+        }
+
+        payload.customerName = String(payload.customerName || payload.companyName || '').trim() || 'Client';
 
         if (payload.fullPayment !== undefined || payload.billAmount !== undefined) {
             const bill = Number(payload.fullPayment !== undefined ? payload.fullPayment : payload.billAmount) || 0;
@@ -143,7 +151,7 @@ router.post('/', async (req, res) => {
 
         const populatedLead = await RobotriqLead.findById(newLead._id)
             .populate('customer')
-            .populate('assignedEmployee', 'fullName email');
+            .populate('assignedEmployee', 'fullName email') || newLead;
 
         const clientLabel = populatedLead.companyName || populatedLead.customerName || 'Client';
         await postTeamEvent({
@@ -158,7 +166,7 @@ router.post('/', async (req, res) => {
         res.status(201).json({ success: true, data: populatedLead });
     } catch (error) {
         console.error("Error creating Robotriq lead:", error);
-        res.status(500).json({ success: false, message: "Error creating lead", error: error.message });
+        res.status(500).json({ success: false, message: error.message || "Error creating lead", error: error.message });
     }
 });
 
@@ -166,8 +174,14 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
     try {
         const payload = { ...req.body };
-        if (!payload.assignedEmployee) delete payload.assignedEmployee;
+        delete payload._id;
+        if (!payload.assignedEmployee) payload.assignedEmployee = null;
         if (!payload.customer) delete payload.customer;
+        for (const dateField of ['enquiryDate', 'assignedDate', 'targetDate', 'saleCreatedDate', 'commitmentDate', 'lostDate', 'accountCompletedDate']) {
+            if (payload[dateField] === '') {
+                payload[dateField] = null;
+            }
+        }
 
         if (payload.fullPayment !== undefined || payload.billAmount !== undefined) {
             const bill = Number(payload.fullPayment !== undefined ? payload.fullPayment : payload.billAmount) || 0;

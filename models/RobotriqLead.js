@@ -11,8 +11,8 @@ const robotriqLeadSchema = new mongoose.Schema({
     },
     customerName: { 
         type: String, 
-        required: true, 
-        trim: true 
+        trim: true,
+        default: ''
     },
     companyName: { 
         type: String, 
