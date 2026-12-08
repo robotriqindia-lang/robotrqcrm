@@ -70,12 +70,22 @@ exports.register = async (req, res) => {
             ? company
             : inferUserCompany({ empId, email, role: finalRole });
 
+        let parsedPermissions = req.body.dashboardPermissions;
+        if (typeof parsedPermissions === 'string') {
+            try {
+                parsedPermissions = JSON.parse(parsedPermissions);
+            } catch (e) {
+                parsedPermissions = undefined;
+            }
+        }
+
         // புதிய பயனர் உருவாக்கம்
         user = new User({ 
             email: email.trim().toLowerCase(), 
             password: hashedPassword,
             role: finalRole,
             company: finalRole === 'student' ? 'Robotriq' : resolvedCompany,
+            ...(parsedPermissions && typeof parsedPermissions === 'object' ? { dashboardPermissions: parsedPermissions } : {}),
             fullName, dob, course, studentId, orderId, address, 
             paidAmount: paidAmount ? Number(paidAmount) : 0, 
             joiningDate: finalJoiningDate,
@@ -173,6 +183,30 @@ exports.login = async (req, res) => {
         }
 
         if (!user) return res.status(400).json({ success: false, message: "Incorrect Password!" });
+
+        // Strict dedicated-APK company isolation: Mine Power APK rejects Robotriq-only staff and vice versa
+        const reqCompany = req.body.company;
+        const strictCompanyLock = req.body.strictCompanyLock === true || req.body.strictCompanyLock === 'true';
+        const userComp = inferUserCompany(user);
+        const isPrabhakaran =
+            String(user.email || '').trim().toLowerCase() === 'ceo.prabhakaran@gmail.com' ||
+            String(user.empId || '').trim().toUpperCase() === 'PRABHAKARAN' ||
+            String(user.fullName || '').trim().toLowerCase().includes('prabhakaran');
+
+        if (
+            strictCompanyLock &&
+            (reqCompany === 'Mine Power' || reqCompany === 'Robotriq') &&
+            user.role !== 'admin' &&
+            !isPrabhakaran &&
+            userComp !== 'Both' &&
+            userComp !== reqCompany
+        ) {
+            return res.status(403).json({
+                success: false,
+                code: 'COMPANY_MISMATCH',
+                message: `This ID belongs to ${userComp}. Please login through the ${userComp} App!`
+            });
+        }
 
         // Active / Inactive check: Inactive staff cannot enter CRM
         if (user.isActive === false && user.role !== 'admin') {
