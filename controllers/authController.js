@@ -494,6 +494,7 @@ exports.updateUser = async (req, res) => {
                     placedRole: updatedUser.placedRole || '',
                     companyName: updatedUser.placedCompany || '',
                     location: updatedUser.placedLocation || '',
+                    placedDate: updatedUser.placedDate || '',
                     courseLine: `Course : ${primaryCourse}`,
                     studentName: String(updatedUser.fullName || '').trim().toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase())
                 };

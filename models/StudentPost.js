@@ -11,6 +11,7 @@ const studentPostSchema = new mongoose.Schema(
     placedRole: { type: String, default: '' },
     companyName: { type: String, default: '' },
     location: { type: String, default: '' },
+    placedDate: { type: String, default: '' },
     topWord: { type: String, default: 'SUCCESSFULLY' },
     headlineWord: { type: String, default: 'JOINED' },
     scriptWord: { type: String, default: 'Congratulations' },

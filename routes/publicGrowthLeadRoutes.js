@@ -414,14 +414,14 @@ router.get('/posts', async (req, res) => {
     const StudentPost = require('../models/StudentPost');
     const posts = await StudentPost
       .find({ company: 'Robotriq', showOnWebsite: true })
-      .select('postType studentId studentName courseLine subLine placedRole companyName location imageDataUrl createdAt')
+      .select('postType studentId studentName courseLine subLine placedRole companyName location placedDate imageDataUrl createdAt')
       .sort({ postType: -1, createdAt: -1 })
       .lean();
 
     const studentIds = Array.from(new Set(posts.map((p) => p.studentId).filter(Boolean)));
     const liveStudents = studentIds.length > 0
       ? await User.find({ role: 'student', studentId: { $in: studentIds } })
-          .select('studentId fullName photo profileImage course isPlaced placedCompany placedRole placedLocation')
+          .select('studentId fullName photo profileImage course isPlaced placedCompany placedRole placedLocation placedDate')
           .lean()
       : [];
     const stuMap = new Map(liveStudents.map((s) => [s.studentId, s]));
@@ -440,6 +440,7 @@ router.get('/posts', async (req, res) => {
         placedRole: stu?.placedRole || p.placedRole || '',
         companyName: stu?.placedCompany || p.companyName || '',
         location: stu?.placedLocation || p.location || '',
+        placedDate: stu?.placedDate || p.placedDate || '',
         imageDataUrl: p.imageDataUrl || '',
         createdAt: p.createdAt || null
       };

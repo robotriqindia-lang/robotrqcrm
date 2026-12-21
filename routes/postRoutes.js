@@ -40,6 +40,7 @@ router.post('/', async (req, res) => {
       placedRole,
       companyName,
       location,
+      placedDate,
       topWord,
       headlineWord,
       scriptWord,
@@ -71,6 +72,7 @@ router.post('/', async (req, res) => {
       placedRole: String(placedRole || ''),
       companyName: String(companyName || ''),
       location: String(location || ''),
+      placedDate: String(placedDate || ''),
       topWord: String(topWord || 'SUCCESSFULLY'),
       headlineWord: String(headlineWord || 'JOINED'),
       scriptWord: String(scriptWord || 'Congratulations'),
@@ -88,27 +90,107 @@ router.post('/', async (req, res) => {
       createdBy: String(createdBy || 'Admin').trim()
     });
 
-    // Two-way sync: if post is marked PLACED, update Student profile in Users collection too!
-    if (saved.postType === 'PLACED' && (saved.studentId || saved.studentName)) {
+    // Two-way sync: ALWAYS sync JOINED / PLACED status & details to Student profile in Users collection!
+    let updatedStudent = null;
+    if (saved.studentId || saved.studentName) {
       try {
         const User = require('../models/User');
         const stuFilter = saved.studentId
           ? { role: 'student', studentId: saved.studentId }
           : { role: 'student', fullName: new RegExp(`^${saved.studentName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
-        const stuSet = { isPlaced: true };
-        if (saved.companyName) stuSet.placedCompany = saved.companyName;
-        if (saved.placedRole) stuSet.placedRole = saved.placedRole;
-        if (saved.location) stuSet.placedLocation = saved.location;
-        await User.updateOne(stuFilter, { $set: stuSet });
+        const isPlaced = saved.postType === 'PLACED';
+        const stuSet = { isPlaced };
+        if (isPlaced) {
+          if (saved.companyName !== undefined) stuSet.placedCompany = saved.companyName;
+          if (saved.placedRole !== undefined) stuSet.placedRole = saved.placedRole;
+          if (saved.location !== undefined) stuSet.placedLocation = saved.location;
+          if (saved.placedDate !== undefined) stuSet.placedDate = saved.placedDate;
+        }
+        updatedStudent = await User.findOneAndUpdate(
+          stuFilter,
+          { $set: stuSet },
+          { returnDocument: 'after' }
+        ).select('-password');
       } catch (syncErr) {
         console.warn('User placement sync from post skipped:', syncErr?.message);
       }
     }
 
-    res.status(201).json({ success: true, data: saved });
+    res.status(201).json({ success: true, data: saved, updatedStudent });
   } catch (err) {
     console.error('POST /api/posts error:', err);
     res.status(500).json({ success: false, message: 'Failed to save post to history' });
+  }
+});
+
+// PUT /api/posts/:id — update an existing post & sync student placement status
+router.put('/:id', async (req, res) => {
+  try {
+    const b = req.body || {};
+    const updateDoc = {
+      postType: b.postType === 'PLACED' ? 'PLACED' : 'JOINED',
+      studentId: String(b.studentId || '').trim(),
+      studentName: String(b.studentName || 'Student').trim(),
+      courseLine: String(b.courseLine || ''),
+      subLine: String(b.subLine || ''),
+      placedRole: String(b.placedRole || ''),
+      companyName: String(b.companyName || ''),
+      location: String(b.location || ''),
+      placedDate: String(b.placedDate || ''),
+      topWord: String(b.topWord || 'SUCCESSFULLY'),
+      headlineWord: String(b.headlineWord || (b.postType === 'PLACED' ? 'PLACED' : 'JOINED')),
+      scriptWord: String(b.scriptWord || 'Congratulations'),
+      footerTag: String(b.footerTag || 'www.robotriq.com'),
+      bgRemoved: Boolean(b.bgRemoved),
+      bgTolerance: Number(b.bgTolerance) || 22,
+      protectShirt: b.protectShirt !== false,
+      photoScale: Number(b.photoScale) || 100,
+      photoX: Number(b.photoX) || 0,
+      photoY: Number(b.photoY) || 0,
+      showChevrons: b.showChevrons !== false,
+      showQr: b.showQr !== false
+    };
+    if (b.imageDataUrl !== undefined) updateDoc.imageDataUrl = b.imageDataUrl;
+    if (b.showOnWebsite !== undefined) updateDoc.showOnWebsite = Boolean(b.showOnWebsite);
+
+    const updated = await StudentPost.findByIdAndUpdate(
+      req.params.id,
+      { $set: updateDoc },
+      { returnDocument: 'after' }
+    );
+    if (!updated) {
+      return res.status(404).json({ success: false, message: 'Post not found' });
+    }
+
+    let updatedStudent = null;
+    if (updated.studentId || updated.studentName) {
+      try {
+        const User = require('../models/User');
+        const stuFilter = updated.studentId
+          ? { role: 'student', studentId: updated.studentId }
+          : { role: 'student', fullName: new RegExp(`^${updated.studentName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
+        const isPlaced = updated.postType === 'PLACED';
+        const stuSet = { isPlaced };
+        if (isPlaced) {
+          stuSet.placedCompany = updated.companyName;
+          stuSet.placedRole = updated.placedRole;
+          stuSet.placedLocation = updated.location;
+          stuSet.placedDate = updated.placedDate;
+        }
+        updatedStudent = await User.findOneAndUpdate(
+          stuFilter,
+          { $set: stuSet },
+          { returnDocument: 'after' }
+        ).select('-password');
+      } catch (syncErr) {
+        console.warn('User placement sync from PUT post skipped:', syncErr?.message);
+      }
+    }
+
+    res.json({ success: true, data: updated, updatedStudent });
+  } catch (err) {
+    console.error('PUT /api/posts/:id error:', err);
+    res.status(500).json({ success: false, message: 'Failed to update post' });
   }
 });
 
