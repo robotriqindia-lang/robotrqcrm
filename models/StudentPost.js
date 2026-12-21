@@ -15,7 +15,7 @@ const studentPostSchema = new mongoose.Schema(
     headlineWord: { type: String, default: 'JOINED' },
     scriptWord: { type: String, default: 'Congratulations' },
     footerTag: { type: String, default: 'www.robotriq.com' },
-    imageDataUrl: { type: String, required: true },
+    imageDataUrl: { type: String, default: '' },
     bgRemoved: { type: Boolean, default: false },
     bgTolerance: { type: Number, default: 22 },
     protectShirt: { type: Boolean, default: true },
@@ -24,6 +24,7 @@ const studentPostSchema = new mongoose.Schema(
     photoY: { type: Number, default: 0 },
     showChevrons: { type: Boolean, default: true },
     showQr: { type: Boolean, default: true },
+    showOnWebsite: { type: Boolean, default: false, index: true },
     createdBy: { type: String, default: 'Admin' }
   },
   { timestamps: true }

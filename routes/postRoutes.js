@@ -53,11 +53,12 @@ router.post('/', async (req, res) => {
       photoY,
       showChevrons,
       showQr,
+      showOnWebsite,
       createdBy
     } = req.body || {};
 
-    if (!studentName || !imageDataUrl) {
-      return res.status(400).json({ success: false, message: 'studentName and imageDataUrl are required' });
+    if (!studentName) {
+      return res.status(400).json({ success: false, message: 'studentName is required' });
     }
 
     const saved = await StudentPost.create({
@@ -74,7 +75,7 @@ router.post('/', async (req, res) => {
       headlineWord: String(headlineWord || 'JOINED'),
       scriptWord: String(scriptWord || 'Congratulations'),
       footerTag: String(footerTag || 'www.robotriq.com'),
-      imageDataUrl,
+      imageDataUrl: imageDataUrl || '',
       bgRemoved: Boolean(bgRemoved),
       bgTolerance: Number(bgTolerance) || 22,
       protectShirt: protectShirt !== false,
@@ -83,6 +84,7 @@ router.post('/', async (req, res) => {
       photoY: Number(photoY) || 0,
       showChevrons: showChevrons !== false,
       showQr: showQr !== false,
+      showOnWebsite: Boolean(showOnWebsite),
       createdBy: String(createdBy || 'Admin').trim()
     });
 
@@ -90,6 +92,25 @@ router.post('/', async (req, res) => {
   } catch (err) {
     console.error('POST /api/posts error:', err);
     res.status(500).json({ success: false, message: 'Failed to save post to history' });
+  }
+});
+
+// PATCH /api/posts/:id/website — toggle View in Website (enable/disable)
+router.patch('/:id/website', async (req, res) => {
+  try {
+    const { showOnWebsite } = req.body || {};
+    const updated = await StudentPost.findByIdAndUpdate(
+      req.params.id,
+      { $set: { showOnWebsite: Boolean(showOnWebsite) } },
+      { new: true }
+    );
+    if (!updated) {
+      return res.status(404).json({ success: false, message: 'Post not found' });
+    }
+    res.json({ success: true, data: updated });
+  } catch (err) {
+    console.error('PATCH /api/posts/:id/website error:', err);
+    res.status(500).json({ success: false, message: 'Failed to update website visibility' });
   }
 });
 

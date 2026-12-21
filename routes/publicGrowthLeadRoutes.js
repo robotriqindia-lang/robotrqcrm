@@ -407,4 +407,42 @@ router.get('/students', async (req, res) => {
   }
 });
 
+// GET /api/public/posts — Read-only Student Posts enabled for robotriq.in
+router.get('/posts', async (req, res) => {
+  try {
+    const posts = await require('../models/StudentPost')
+      .find({ company: 'Robotriq', showOnWebsite: true })
+      .select('postType studentId studentName courseLine subLine placedRole companyName location imageDataUrl createdAt')
+      .sort({ postType: -1, createdAt: -1 })
+      .lean();
+
+    const safeData = posts.map((p) => ({
+      id: String(p._id),
+      postType: p.postType || 'JOINED',
+      studentId: p.studentId || '',
+      studentName: p.studentName || 'Student',
+      courseLine: p.courseLine || '',
+      subLine: p.subLine || '',
+      placedRole: p.placedRole || '',
+      companyName: p.companyName || '',
+      location: p.location || '',
+      imageDataUrl: p.imageDataUrl || '',
+      createdAt: p.createdAt || null
+    }));
+
+    res.setHeader('Cache-Control', 'public, max-age=30');
+    return res.status(200).json({
+      success: true,
+      count: safeData.length,
+      data: safeData
+    });
+  } catch (err) {
+    console.error('GET /api/public/posts error:', err?.name, err?.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to load posts right now.'
+    });
+  }
+});
+
 module.exports = router;
