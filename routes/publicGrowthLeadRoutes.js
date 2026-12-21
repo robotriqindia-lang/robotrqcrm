@@ -2,11 +2,16 @@ const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
 const Lead = require('../models/Lead');
+const User = require('../models/User');
 const { postTeamEvent } = require('../utils/teamChatHelper');
 
 const ALLOWED_ORIGINS = new Set([
   'https://form.robotriq.com',
   'https://www.form.robotriq.com',
+  'https://robotriq.in',
+  'https://www.robotriq.in',
+  'https://robotriq.com',
+  'https://www.robotriq.com',
   'http://localhost:5173',
   'http://localhost:3000',
   'http://127.0.0.1:5173'
@@ -78,7 +83,7 @@ router.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
   }
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Access-Control-Max-Age', '86400');
 
@@ -346,6 +351,58 @@ router.post('/growth-leads', publicRateLimiter, async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Unable to submit your enquiry. Please try again.'
+    });
+  }
+});
+
+const cleanPublicPhoto = (u) => {
+  const raw = u?.photo || u?.profileImage || '';
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'null' || trimmed.toLowerCase() === 'undefined') return '';
+  return trimmed;
+};
+
+// GET /api/public/students — Read-only safe student showcase cards for robotriq.in
+// Never exposes password, phone, email, address, fees, paidAmount, bank, PAN, or Aadhar data.
+router.get('/students', async (req, res) => {
+  try {
+    const students = await User.find({
+      role: 'student',
+      isActive: { $ne: false }
+    })
+      .select('studentId fullName photo profileImage course level preferredType collegeOrCompany joiningDate isPlaced placedCompany placedRole placedLocation placedDate createdAt')
+      .sort({ isPlaced: -1, createdAt: -1 })
+      .lean();
+
+    const safeData = students.map((s) => ({
+      id: String(s._id),
+      studentId: s.studentId || '',
+      fullName: s.fullName || 'Student',
+      photo: cleanPublicPhoto(s),
+      course: s.course || 'Industrial Automation',
+      level: s.level || '',
+      preferredType: s.preferredType || '',
+      collegeOrCompany: s.collegeOrCompany || '',
+      joiningDate: s.joiningDate || '',
+      isPlaced: Boolean(s.isPlaced),
+      placedCompany: s.placedCompany || '',
+      placedRole: s.placedRole || '',
+      placedLocation: s.placedLocation || '',
+      placedDate: s.placedDate || ''
+    }));
+
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    return res.status(200).json({
+      success: true,
+      count: safeData.length,
+      data: safeData
+    });
+  } catch (err) {
+    console.error('GET /api/public/students error:', err?.name, err?.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to load students right now.'
     });
   }
 });
