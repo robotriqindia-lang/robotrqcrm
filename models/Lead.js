@@ -35,7 +35,8 @@ const leadSchema = new mongoose.Schema({
     customService: { type: String, default: '' },
 
     // Pipeline & Conversion Status
-    source: { type: String, default: 'Meta Leads' }, // 'Meta Leads' | 'Cold Leads'
+    source: { type: String, default: 'Meta Leads' }, // 'Meta Leads' | 'Cold Leads' | 'Growth Leads'
+    leadSource: { type: String, default: '' }, // e.g. 'Robotriq Training Landing Page'
     stage: {
         type: String,
         enum: ['Leads', 'Qualified', 'Appointment', 'Convert', 'Proposal message'],
@@ -50,6 +51,19 @@ const leadSchema = new mongoose.Schema({
     dealValue: { type: Number, default: 0 },
     notes: { type: String, default: '' },
     rejectedReason: { type: String, default: '' },
+
+    // Growth Leads / External Website Form Answers (form.robotriq.com)
+    qualification: { type: String, default: '' },          // qual
+    applicantStatus: { type: String, default: '' },        // incoming 'status' (kept separate from CRM pipeline status)
+    trainingCourse: { type: String, default: '' },         // training
+    knowledgeLevel: { type: String, default: '' },         // incoming 'level'
+    careerGoal: { type: String, default: '' },             // goal
+    investmentReadiness: { type: String, default: '' },    // invest
+    joiningTimeline: { type: String, default: '' },        // when
+    clientSubmittedAt: { type: String, default: '' },      // submitted
+    normalizedPhone: { type: String, default: '', index: true },
+    submissionHash: { type: String, default: '', index: true },
+    repeatEnquiries: { type: [mongoose.Schema.Types.Mixed], default: [] },
 
     // Follow-up & IST Scheduling
     nextFollowUpDate: { type: String, default: '' },
