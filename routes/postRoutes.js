@@ -88,6 +88,23 @@ router.post('/', async (req, res) => {
       createdBy: String(createdBy || 'Admin').trim()
     });
 
+    // Two-way sync: if post is marked PLACED, update Student profile in Users collection too!
+    if (saved.postType === 'PLACED' && (saved.studentId || saved.studentName)) {
+      try {
+        const User = require('../models/User');
+        const stuFilter = saved.studentId
+          ? { role: 'student', studentId: saved.studentId }
+          : { role: 'student', fullName: new RegExp(`^${saved.studentName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
+        const stuSet = { isPlaced: true };
+        if (saved.companyName) stuSet.placedCompany = saved.companyName;
+        if (saved.placedRole) stuSet.placedRole = saved.placedRole;
+        if (saved.location) stuSet.placedLocation = saved.location;
+        await User.updateOne(stuFilter, { $set: stuSet });
+      } catch (syncErr) {
+        console.warn('User placement sync from post skipped:', syncErr?.message);
+      }
+    }
+
     res.status(201).json({ success: true, data: saved });
   } catch (err) {
     console.error('POST /api/posts error:', err);

@@ -408,27 +408,42 @@ router.get('/students', async (req, res) => {
 });
 
 // GET /api/public/posts — Read-only Student Posts enabled for robotriq.in
+// Enriched live from User collection so Placed status & photos stay 100% synced!
 router.get('/posts', async (req, res) => {
   try {
-    const posts = await require('../models/StudentPost')
+    const StudentPost = require('../models/StudentPost');
+    const posts = await StudentPost
       .find({ company: 'Robotriq', showOnWebsite: true })
       .select('postType studentId studentName courseLine subLine placedRole companyName location imageDataUrl createdAt')
       .sort({ postType: -1, createdAt: -1 })
       .lean();
 
-    const safeData = posts.map((p) => ({
-      id: String(p._id),
-      postType: p.postType || 'JOINED',
-      studentId: p.studentId || '',
-      studentName: p.studentName || 'Student',
-      courseLine: p.courseLine || '',
-      subLine: p.subLine || '',
-      placedRole: p.placedRole || '',
-      companyName: p.companyName || '',
-      location: p.location || '',
-      imageDataUrl: p.imageDataUrl || '',
-      createdAt: p.createdAt || null
-    }));
+    const studentIds = Array.from(new Set(posts.map((p) => p.studentId).filter(Boolean)));
+    const liveStudents = studentIds.length > 0
+      ? await User.find({ role: 'student', studentId: { $in: studentIds } })
+          .select('studentId fullName photo profileImage course isPlaced placedCompany placedRole placedLocation')
+          .lean()
+      : [];
+    const stuMap = new Map(liveStudents.map((s) => [s.studentId, s]));
+
+    const safeData = posts.map((p) => {
+      const stu = p.studentId ? stuMap.get(p.studentId) : null;
+      const isPlaced = stu ? Boolean(stu.isPlaced || p.postType === 'PLACED') : p.postType === 'PLACED';
+      return {
+        id: String(p._id),
+        postType: isPlaced ? 'PLACED' : 'JOINED',
+        studentId: p.studentId || '',
+        studentName: p.studentName || stu?.fullName || 'Student',
+        photo: stu ? cleanPublicPhoto(stu) : '',
+        courseLine: p.courseLine || (stu?.course ? `Course : ${stu.course}` : ''),
+        subLine: p.subLine || '',
+        placedRole: stu?.placedRole || p.placedRole || '',
+        companyName: stu?.placedCompany || p.companyName || '',
+        location: stu?.placedLocation || p.location || '',
+        imageDataUrl: p.imageDataUrl || '',
+        createdAt: p.createdAt || null
+      };
+    });
 
     res.setHeader('Cache-Control', 'public, max-age=30');
     return res.status(200).json({

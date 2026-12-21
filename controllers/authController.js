@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const blacklist = require("../controllers/Utils/Blacklist"); 
 const mongoose = require('mongoose');
 const { inferUserCompany, resolveRequestCompany } = require('../utils/companyHelper');
+const { resolveActor, postTeamEvent } = require('../utils/teamChatHelper');
 
 // 📌 1. REGISTER: மாணவர் அல்லது ஊழியர்களைப் பதிவு செய்ய
 exports.register = async (req, res) => {
@@ -43,9 +44,25 @@ exports.register = async (req, res) => {
             photoUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
         }
 
+        const cleanEmail = String(email || '').trim().toLowerCase();
+        const cleanStudentId = studentId ? String(studentId).trim() : '';
+        const cleanOrderId = orderId ? String(orderId).trim() : '';
+        const cleanFullName = fullName ? String(fullName).trim() : '';
+        const cleanPhone = phone ? String(phone).trim() : '';
+        const cleanAddress = address ? String(address).trim() : '';
+
+        if (!cleanEmail) {
+            return res.status(400).json({ success: false, message: "Email / User ID is required!" });
+        }
+
         // மின்னஞ்சல் ஏற்கனவே உள்ளதா எனச் சரிபார்க்கவும்
-        let user = await User.findOne({ email: email.trim().toLowerCase() });
+        let user = await User.findOne({ email: cleanEmail });
         if (user) return res.status(400).json({ success: false, message: "User ID/Email already exists!" });
+
+        if (cleanStudentId) {
+            const existingStu = await User.findOne({ studentId: cleanStudentId });
+            if (existingStu) return res.status(400).json({ success: false, message: `Student ID "${cleanStudentId}" is already assigned to ${existingStu.fullName}!` });
+        }
 
         // பாஸ்வேர்ட் ஹேஷிங் (Hashing)
         const finalPassword = password || "123456";
@@ -59,6 +76,16 @@ exports.register = async (req, res) => {
         }
         if (!finalRole) {
             finalRole = (empId || designation || aadharNumber || bankName) ? 'employee' : 'student'; 
+        }
+
+        if (finalRole === 'student') {
+            const phoneDigits = cleanPhone.replace(/\D/g, '');
+            if (!phoneDigits || phoneDigits.length < 10) {
+                return res.status(400).json({ success: false, message: "Valid 10-digit Phone / WhatsApp Number is required for students!" });
+            }
+            if (!photoUrl) {
+                return res.status(400).json({ success: false, message: "Student photo is compulsory! Please upload a photo." });
+            }
         }
 
         // சம்பளம் & தேதிகள் கால்குலேஷன்
@@ -81,12 +108,12 @@ exports.register = async (req, res) => {
 
         // புதிய பயனர் உருவாக்கம்
         user = new User({ 
-            email: email.trim().toLowerCase(), 
+            email: cleanEmail, 
             password: hashedPassword,
             role: finalRole,
             company: finalRole === 'student' ? 'Robotriq' : resolvedCompany,
             ...(parsedPermissions && typeof parsedPermissions === 'object' ? { dashboardPermissions: parsedPermissions } : {}),
-            fullName, dob, course, studentId, orderId, address, 
+            fullName: cleanFullName, dob, course, studentId: cleanStudentId, orderId: cleanOrderId, address: cleanAddress, 
             paidAmount: paidAmount ? Number(paidAmount) : 0, 
             joiningDate: finalJoiningDate,
             endingDate: finalEndDate,
@@ -98,7 +125,7 @@ exports.register = async (req, res) => {
             preferredType,
             photo: photoUrl,
             profileImage: photoUrl,
-            phone: phone || '',
+            phone: cleanPhone,
             emergencyPhone: emergencyPhone || emergencyContact || '',
             emergencyContact: emergencyContact || emergencyPhone || '',
             certificate: certificateUrl,
@@ -383,8 +410,147 @@ exports.updateUser = async (req, res) => {
         }
         delete req.body.newPassword;
 
+        if (req.body.email !== undefined) {
+            req.body.email = String(req.body.email).trim().toLowerCase();
+            if (!req.body.email) {
+                delete req.body.email;
+            } else {
+                const dupEmail = await User.findOne({ email: req.body.email, _id: { $ne: id } });
+                if (dupEmail && mongoose.Types.ObjectId.isValid(id)) {
+                    return res.status(400).json({ success: false, message: `Email "${req.body.email}" is already used by ${dupEmail.fullName}!` });
+                }
+            }
+        }
+        if (req.body.studentId !== undefined) {
+            req.body.studentId = String(req.body.studentId).trim();
+            if (req.body.studentId && mongoose.Types.ObjectId.isValid(id)) {
+                const dupStu = await User.findOne({ studentId: req.body.studentId, _id: { $ne: id } });
+                if (dupStu) {
+                    return res.status(400).json({ success: false, message: `Student ID "${req.body.studentId}" is already assigned to ${dupStu.fullName}!` });
+                }
+            }
+        }
+        if (req.body.orderId !== undefined) req.body.orderId = String(req.body.orderId).trim();
+        if (req.body.fullName !== undefined) req.body.fullName = String(req.body.fullName).trim();
+        if (req.body.phone !== undefined) {
+            req.body.phone = String(req.body.phone).trim();
+            if (mongoose.Types.ObjectId.isValid(id)) {
+                const targetUser = await User.findById(id, 'role').lean();
+                if (targetUser?.role === 'student') {
+                    const phoneDigits = req.body.phone.replace(/\D/g, '');
+                    if (!phoneDigits || phoneDigits.length < 10) {
+                        return res.status(400).json({ success: false, message: "Valid 10-digit Phone / WhatsApp Number is required for students!" });
+                    }
+                }
+            }
+        }
+        if (req.body.googleReviewDone !== undefined) {
+            req.body.googleReviewDone = req.body.googleReviewDone === true || req.body.googleReviewDone === 'true';
+        }
+        if (req.body.testimonialVideoDone !== undefined) {
+            req.body.testimonialVideoDone = req.body.testimonialVideoDone === true || req.body.testimonialVideoDone === 'true';
+        }
+        if (req.body.isPlaced !== undefined) {
+            req.body.isPlaced = req.body.isPlaced === true || req.body.isPlaced === 'true';
+        }
+        if (req.body.placedCompany !== undefined) req.body.placedCompany = String(req.body.placedCompany).trim();
+        if (req.body.placedRole !== undefined) req.body.placedRole = String(req.body.placedRole).trim();
+        if (req.body.placedLocation !== undefined) req.body.placedLocation = String(req.body.placedLocation).trim();
+        if (req.body.placedDate !== undefined) req.body.placedDate = String(req.body.placedDate).trim();
+        if (req.body.address !== undefined) req.body.address = String(req.body.address).trim();
+
+        const existingBeforeUpdate = (req.body.googleReviewDone !== undefined || req.body.testimonialVideoDone !== undefined)
+            ? await User.findOne(query, 'fullName studentId googleReviewDone testimonialVideoDone').lean()
+            : null;
+
         const updatedUser = await User.findOneAndUpdate(query, req.body, { returnDocument: 'after' }).select('-password');
         if (!updatedUser) return res.status(404).json({ success: false, message: "User not found" });
+
+        // Sync Student Placement / Name / Course changes -> StudentPost History & robotriq.in live showcase
+        if (
+            updatedUser.role === 'student' &&
+            (req.body.isPlaced !== undefined ||
+             req.body.placedCompany !== undefined ||
+             req.body.placedRole !== undefined ||
+             req.body.placedLocation !== undefined ||
+             req.body.placedDate !== undefined ||
+             req.body.fullName !== undefined ||
+             req.body.course !== undefined)
+        ) {
+            try {
+                const StudentPost = require('../models/StudentPost');
+                const isPlaced = Boolean(updatedUser.isPlaced);
+                const postFilter = updatedUser.studentId
+                    ? { company: 'Robotriq', studentId: updatedUser.studentId }
+                    : { company: 'Robotriq', studentName: new RegExp(`^${String(updatedUser.fullName || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
+
+                const primaryCourse = updatedUser.course
+                    ? String(updatedUser.course).split(',').map((c) => c.trim()).filter(Boolean).join(', ')
+                    : 'Industrial Automation';
+
+                const syncSet = {
+                    postType: isPlaced ? 'PLACED' : 'JOINED',
+                    headlineWord: isPlaced ? 'PLACED' : 'JOINED',
+                    placedRole: updatedUser.placedRole || '',
+                    companyName: updatedUser.placedCompany || '',
+                    location: updatedUser.placedLocation || '',
+                    courseLine: `Course : ${primaryCourse}`,
+                    studentName: String(updatedUser.fullName || '').trim().toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase())
+                };
+                // Clear stale JOINED/PLACED snapshot PNG only when placement status itself changed
+                // so the UI & website re-render the fresh status card immediately.
+                if (req.body.isPlaced !== undefined) {
+                    syncSet.imageDataUrl = '';
+                }
+                await StudentPost.updateMany(postFilter, { $set: syncSet });
+            } catch (syncErr) {
+                console.warn('StudentPost sync skipped:', syncErr?.message);
+            }
+        }
+
+        // Log Google Review / Testimonial Video updates to Robotriq Team Feed (no amounts)
+        if (existingBeforeUpdate) {
+            const actor = await resolveActor(req, 'Robotriq Team');
+            const stuLabel = `${updatedUser.fullName}${updatedUser.studentId ? ` (${updatedUser.studentId})` : ''}`;
+
+            if (
+                req.body.googleReviewDone !== undefined &&
+                Boolean(existingBeforeUpdate.googleReviewDone) !== Boolean(updatedUser.googleReviewDone)
+            ) {
+                const statusWord = updatedUser.googleReviewDone ? 'Completed' : 'Pending';
+                await postTeamEvent({
+                    req,
+                    company: 'Robotriq',
+                    eventType: 'google_review_updated',
+                    message: `⭐ ${actor.name} marked Google Review ${statusWord} for ${stuLabel}`,
+                    eventData: {
+                        studentDbId: updatedUser._id,
+                        studentId: updatedUser.studentId || '',
+                        studentName: updatedUser.fullName,
+                        googleReviewDone: Boolean(updatedUser.googleReviewDone)
+                    }
+                });
+            }
+
+            if (
+                req.body.testimonialVideoDone !== undefined &&
+                Boolean(existingBeforeUpdate.testimonialVideoDone) !== Boolean(updatedUser.testimonialVideoDone)
+            ) {
+                const statusWord = updatedUser.testimonialVideoDone ? 'Completed' : 'Pending';
+                await postTeamEvent({
+                    req,
+                    company: 'Robotriq',
+                    eventType: 'testimonial_video_updated',
+                    message: `🎥 ${actor.name} marked Testimonial Video ${statusWord} for ${stuLabel}`,
+                    eventData: {
+                        studentDbId: updatedUser._id,
+                        studentId: updatedUser.studentId || '',
+                        studentName: updatedUser.fullName,
+                        testimonialVideoDone: Boolean(updatedUser.testimonialVideoDone)
+                    }
+                });
+            }
+        }
         
         res.json({ success: true, message: "User updated successfully", data: updatedUser });
     } catch (error) {
