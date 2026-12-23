@@ -250,8 +250,8 @@ exports.login = async (req, res) => {
             await user.save(); 
         }
 
-        // JWT Token உருவாக்கம்
-        const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '1d' });
+        // JWT Token உருவாக்கம் — Long-lived persistent login (logs out only on explicit Logout or Admin deactivation)
+        const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '3650d' });
 
         res.json({ 
             success: true, 
