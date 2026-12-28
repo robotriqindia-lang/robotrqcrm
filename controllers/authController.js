@@ -434,15 +434,7 @@ exports.updateUser = async (req, res) => {
         if (req.body.fullName !== undefined) req.body.fullName = String(req.body.fullName).trim();
         if (req.body.phone !== undefined) {
             req.body.phone = String(req.body.phone).trim();
-            if (mongoose.Types.ObjectId.isValid(id)) {
-                const targetUser = await User.findById(id, 'role').lean();
-                if (targetUser?.role === 'student') {
-                    const phoneDigits = req.body.phone.replace(/\D/g, '');
-                    if (!phoneDigits || phoneDigits.length < 10) {
-                        return res.status(400).json({ success: false, message: "Valid 10-digit Phone / WhatsApp Number is required for students!" });
-                    }
-                }
-            }
+            // Do not block placement / profile updates on legacy empty phone numbers
         }
         if (req.body.googleReviewDone !== undefined) {
             req.body.googleReviewDone = req.body.googleReviewDone === true || req.body.googleReviewDone === 'true';
@@ -503,7 +495,22 @@ exports.updateUser = async (req, res) => {
                 if (req.body.isPlaced !== undefined) {
                     syncSet.imageDataUrl = '';
                 }
-                await StudentPost.updateMany(postFilter, { $set: syncSet });
+                const updateRes = await StudentPost.updateMany(postFilter, { $set: syncSet });
+                // If student had no Post History record yet, auto-create one immediately!
+                if (!updateRes || updateRes.matchedCount === 0) {
+                    await StudentPost.create({
+                        company: 'Robotriq',
+                        ...syncSet,
+                        studentId: updatedUser.studentId || '',
+                        subLine: `${updatedUser.studentId ? `ID: ${updatedUser.studentId} • ` : ''}Joined ${primaryCourse}${updatedUser.preferredType ? ` • ${updatedUser.preferredType} Batch` : ''}`,
+                        topWord: 'SUCCESSFULLY',
+                        scriptWord: 'Congratulations',
+                        footerTag: 'www.robotriq.com',
+                        imageDataUrl: '',
+                        showOnWebsite: false,
+                        createdBy: 'Auto Sync'
+                    });
+                }
             } catch (syncErr) {
                 console.warn('StudentPost sync skipped:', syncErr?.message);
             }
