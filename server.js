@@ -97,6 +97,8 @@ const chatRoutes = require('./routes/chatRoutes');
 const certificateRoutes = require('./routes/certificateRoutes');
 const postRoutes = require('./routes/postRoutes');
 const publicGrowthLeadRoutes = require('./routes/publicGrowthLeadRoutes');
+const lmsRoutes = require('./routes/lmsRoutes');
+const publicLmsRoutes = require('./routes/publicLmsRoutes');
 const { startDailyReminderScheduler } = require('./utils/dailyReminderScheduler');
 
 
@@ -134,6 +136,8 @@ app.use('/api/chat', chatRoutes);
 app.use('/api/certificates', certificateRoutes);
 app.use('/api/posts', postRoutes);
 app.use('/api/public', publicGrowthLeadRoutes);
+app.use('/api/lms', lmsRoutes);
+app.use('/api/public/lms', publicLmsRoutes);
 
 
 // ==========================================
