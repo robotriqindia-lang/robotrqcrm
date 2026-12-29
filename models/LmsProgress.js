@@ -6,7 +6,20 @@ const lmsProgressSchema = new mongoose.Schema({
   completedItemIds: { type: [String], default: [] },
   quizScores: { type: mongoose.Schema.Types.Mixed, default: {} },
   lastItemId: { type: String, default: '' },
-  lastAccessedAt: { type: Date, default: Date.now }
+  lastAccessedAt: { type: Date, default: Date.now },
+  activityLog: {
+    type: [
+      {
+        itemId: { type: String, default: '' },
+        itemTitle: { type: String, default: '' },
+        itemType: { type: String, default: 'lesson' },
+        action: { type: String, default: 'completed' },
+        score: { type: Number, default: null },
+        timestamp: { type: Date, default: Date.now }
+      }
+    ],
+    default: []
+  }
 }, { timestamps: true });
 
 lmsProgressSchema.index({ studentDbId: 1, courseId: 1 }, { unique: true });

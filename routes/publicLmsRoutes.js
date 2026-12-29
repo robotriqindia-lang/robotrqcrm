@@ -5,6 +5,112 @@ const router = express.Router();
 const User = require('../models/User');
 const LmsCourse = require('../models/LmsCourse');
 const LmsProgress = require('../models/LmsProgress');
+const Attendance = require('../models/Attendance');
+
+const getIST = () => {
+  const now = new Date();
+  const dateIST = now.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' });
+  const timeIST = now.toLocaleTimeString('en-US', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  }).toUpperCase();
+  return { dateIST, timeIST };
+};
+
+const parseMinutes = (timeStr = '') => {
+  const m = String(timeStr).match(/(\d+):(\d+)\s*(AM|PM)/i);
+  if (!m) return null;
+  let h = parseInt(m[1], 10);
+  const min = parseInt(m[2], 10);
+  const mod = m[3].toUpperCase();
+  if (mod === 'PM' && h !== 12) h += 12;
+  if (mod === 'AM' && h === 12) h = 0;
+  return h * 60 + min;
+};
+
+const calcDuration = (inStr, outStr) => {
+  const s = parseMinutes(inStr);
+  const e = parseMinutes(outStr);
+  if (s === null || e === null) return '0h 0m';
+  let diff = e - s;
+  if (diff < 0) diff += 1440;
+  return `${Math.floor(diff / 60)}h ${diff % 60}m`;
+};
+
+const buildStudentProgressSummary = async (stu) => {
+  const filter = {
+    company: 'Robotriq',
+    $or: [
+      { 'enrolledStudents.studentDbId': stu._id },
+      ...(stu.studentId ? [{ 'enrolledStudents.studentId': stu.studentId }] : []),
+      ...(stu.email ? [{ 'enrolledStudents.email': stu.email }] : [])
+    ]
+  };
+  const [courses, progresses] = await Promise.all([
+    LmsCourse.find(filter).select('title sections').lean(),
+    LmsProgress.find({ studentDbId: stu._id }).lean()
+  ]);
+  const pMap = new Map(progresses.map((p) => [String(p.courseId), p]));
+  const parts = [];
+  for (const c of courses) {
+    let total = 0;
+    (c.sections || []).forEach((s) => (total += (s.items || []).length));
+    const p = pMap.get(String(c._id));
+    const done = p ? (p.completedItemIds || []).length : 0;
+    const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+    const scores = Object.values(p?.quizScores || {}).filter((v) => typeof v === 'number' && !isNaN(v));
+    const avgQ = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+    parts.push(`${c.title.split(' ').slice(0, 2).join(' ')}: ${pct}% (${done}/${total})${avgQ !== null ? ` • Quiz ${avgQ}%` : ''}`);
+  }
+  return parts.join(' | ');
+};
+
+const recordLmsAttendance = async (stu, eventType = 'login') => {
+  try {
+    if (!stu || (stu.role && stu.role !== 'student')) return;
+    const { dateIST, timeIST } = getIST();
+    const summary = await buildStudentProgressSummary(stu);
+    const existing = await Attendance.findOne({ userId: stu._id, date: dateIST });
+
+    if (!existing) {
+      await Attendance.create({
+        userId: stu._id,
+        userName: stu.fullName || 'Student',
+        role: 'student',
+        company: 'Robotriq',
+        studentId: stu.studentId || '',
+        date: dateIST,
+        checkIn: timeIST,
+        checkOut: eventType === 'logout' ? timeIST : '--',
+        duration: '0h 0m',
+        status: 'Present',
+        source: 'LMS',
+        locationType: 'online',
+        locationName: 'LMS Portal',
+        lmsProgressSummary: summary,
+        workSummary: summary ? `LMS Auto-Attendance • ${summary}` : 'LMS Portal Login'
+      });
+    } else {
+      if (!existing.checkIn || existing.checkIn === '--') existing.checkIn = timeIST;
+      if (eventType === 'logout') {
+        existing.checkOut = timeIST;
+        existing.duration = calcDuration(existing.checkIn, timeIST);
+      }
+      if (existing.status === 'Absent' || !existing.status) existing.status = 'Present';
+      if (!existing.source || existing.source === 'Manual') existing.source = 'LMS';
+      if (!existing.studentId && stu.studentId) existing.studentId = stu.studentId;
+      if (summary) {
+        existing.lmsProgressSummary = summary;
+        existing.workSummary = `LMS Auto-Attendance • ${summary}`;
+      }
+      await existing.save();
+    }
+  } catch (e) {
+    console.warn('Auto LMS attendance log error:', e?.message);
+  }
+};
 
 const ALLOWED_ORIGINS = new Set([
   'https://robotriq.in',
@@ -13,8 +119,10 @@ const ALLOWED_ORIGINS = new Set([
   'https://robotriq.com',
   'https://www.robotriq.com',
   'http://localhost:3000',
+  'http://localhost:3001',
   'http://localhost:5173',
-  'http://127.0.0.1:3000'
+  'http://127.0.0.1:3000',
+  'http://127.0.0.1:3001'
 ]);
 
 router.use((req, res, next) => {
@@ -79,6 +187,8 @@ router.post('/login', async (req, res) => {
     }
 
     const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '365d' });
+    // Automatically mark today's student attendance on LMS login
+    recordLmsAttendance(user, 'login');
     res.json({
       success: true,
       token,
@@ -213,13 +323,51 @@ router.get('/courses/:slug', requireStudentToken, async (req, res) => {
   }
 });
 
+// POST /api/public/lms/logout — Automatically record student check-out time in Attendance
+router.post('/logout', requireStudentToken, async (req, res) => {
+  try {
+    await recordLmsAttendance(req.student, 'logout');
+    res.json({ success: true, message: 'Logged out and attendance check-out recorded.' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Failed to log out.' });
+  }
+});
+
 // POST /api/public/lms/progress — Mark lesson complete / save quiz score
 router.post('/progress', requireStudentToken, async (req, res) => {
   try {
     const { courseId, itemId, completed = true, quizScore } = req.body || {};
     if (!courseId || !itemId) return res.status(400).json({ success: false, message: 'courseId and itemId required' });
 
-    const update = { $set: { lastItemId: String(itemId), lastAccessedAt: new Date() } };
+    let itemTitle = '';
+    let itemType = quizScore !== undefined ? 'quiz' : 'lesson';
+    try {
+      const course = await LmsCourse.findById(courseId).select('sections').lean();
+      if (course) {
+        for (const sec of course.sections || []) {
+          const found = (sec.items || []).find((i) => String(i._id) === String(itemId));
+          if (found) {
+            itemTitle = found.title || '';
+            itemType = found.type || itemType;
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+
+    const logEntry = {
+      itemId: String(itemId),
+      itemTitle,
+      itemType,
+      action: quizScore !== undefined ? 'quiz_submitted' : 'completed',
+      score: quizScore !== undefined ? Number(quizScore) : null,
+      timestamp: new Date()
+    };
+
+    const update = {
+      $set: { lastItemId: String(itemId), lastAccessedAt: new Date() },
+      $push: { activityLog: { $each: [logEntry], $slice: -100 } }
+    };
     if (completed) update.$addToSet = { completedItemIds: String(itemId) };
     if (quizScore !== undefined) update.$set[`quizScores.${String(itemId)}`] = Number(quizScore);
 
@@ -228,6 +376,10 @@ router.post('/progress', requireStudentToken, async (req, res) => {
       update,
       { upsert: true, returnDocument: 'after' }
     );
+
+    // Refresh today's attendance row with live course progress summary
+    recordLmsAttendance(req.student, 'progress');
+
     res.json({ success: true, progress: prog });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Failed to save progress' });

@@ -24,6 +24,10 @@ const AttendanceSchema = new mongoose.Schema({
         type: String,
         default: ''
     },
+    studentId: {
+        type: String,
+        default: ''
+    },
     date: {
         type: String,
         required: true
@@ -44,6 +48,14 @@ const AttendanceSchema = new mongoose.Schema({
         default: 'Absent' 
     },
     workSummary: {
+        type: String,
+        default: ''
+    },
+    source: {
+        type: String,
+        default: 'Manual'
+    },
+    lmsProgressSummary: {
         type: String,
         default: ''
     },
