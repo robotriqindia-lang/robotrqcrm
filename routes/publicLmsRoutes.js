@@ -6,6 +6,7 @@ const User = require('../models/User');
 const LmsCourse = require('../models/LmsCourse');
 const LmsProgress = require('../models/LmsProgress');
 const Attendance = require('../models/Attendance');
+const Certificate = require('../models/Certificate');
 
 const getIST = () => {
   const now = new Date();
@@ -320,6 +321,73 @@ router.get('/courses/:slug', requireStudentToken, async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Failed to load course content' });
+  }
+});
+
+// GET /api/public/lms/profile — Student's full CRM profile, resume & linked certificates
+router.get('/profile', requireStudentToken, async (req, res) => {
+  try {
+    const u = req.student;
+    const allCerts = await Certificate.find().sort({ createdAt: -1 }).lean();
+    const stuIdLow = String(u.studentId || '').trim().toLowerCase();
+    const stuNameLow = String(u.fullName || '').trim().toLowerCase();
+    const certificates = allCerts.filter((cert) => {
+      const uidLow = String(cert.uid || '').trim().toLowerCase();
+      const nameLow = String(cert.studentName || '').trim().toLowerCase();
+      if (stuIdLow && (uidLow === stuIdLow || uidLow.startsWith(`${stuIdLow}/`) || uidLow.includes(stuIdLow))) return true;
+      if (stuNameLow && nameLow === stuNameLow) return true;
+      return false;
+    });
+
+    res.json({
+      success: true,
+      data: {
+        id: String(u._id),
+        studentId: u.studentId || '',
+        fullName: u.fullName || 'Student',
+        email: u.email || '',
+        phone: u.phone || '',
+        course: u.course || '',
+        level: u.level || '',
+        joiningDate: u.joiningDate || u.courseJoiningDate || '',
+        endingDate: u.endingDate || u.courseEndDate || '',
+        fees: u.fees || '0',
+        paidAmount: Number(u.paidAmount) || 0,
+        isPlaced: Boolean(u.isPlaced),
+        placedCompany: u.placedCompany || '',
+        placedRole: u.placedRole || '',
+        placedLocation: u.placedLocation || '',
+        placedDate: u.placedDate || '',
+        googleReviewDone: Boolean(u.googleReviewDone),
+        testimonialVideoDone: Boolean(u.testimonialVideoDone),
+        photo: u.photo && u.photo !== 'null' ? u.photo : '',
+        resume: u.resume || '',
+        resumeName: u.resumeName || '',
+        certificates
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Failed to load profile' });
+  }
+});
+
+// POST /api/public/lms/resume — Upload student resume (PDF / DOC / DOCX)
+router.post('/resume', requireStudentToken, async (req, res) => {
+  try {
+    const { resumeDataUrl = '', resumeName = '' } = req.body || {};
+    if (!resumeDataUrl || !String(resumeDataUrl).startsWith('data:')) {
+      return res.status(400).json({ success: false, message: 'Valid resume file is required.' });
+    }
+    if (String(resumeDataUrl).length > 5_500_000) {
+      return res.status(400).json({ success: false, message: 'Resume file is too large (max ~3.5 MB).' });
+    }
+    const cleanName = String(resumeName || 'resume.pdf').trim().slice(0, 120);
+    await User.findByIdAndUpdate(req.student._id, {
+      $set: { resume: resumeDataUrl, resumeName: cleanName }
+    });
+    res.json({ success: true, message: 'Resume uploaded successfully!', resumeName: cleanName });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Failed to upload resume.' });
   }
 });
 
