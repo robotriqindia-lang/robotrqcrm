@@ -301,9 +301,14 @@ exports.getEmployees = async (req, res) => {
             obj.isActive = obj.isActive !== false;
             return obj;
         });
-        const filtered = (companyQuery === 'Mine Power' || companyQuery === 'Robotriq')
+        const includeInactive = String(req.query.includeInactive || '').toLowerCase() === 'true';
+        const byCompany = (companyQuery === 'Mine Power' || companyQuery === 'Robotriq')
             ? enriched.filter(emp => emp.company === companyQuery || emp.company === 'Both')
             : enriched;
+        // Hide inactive employees everywhere outside Settings
+        const filtered = includeInactive
+            ? byCompany
+            : byCompany.filter(emp => emp.isActive !== false);
         res.json({ success: true, data: filtered });
     } catch (error) {
         res.status(500).json({ success: false, message: "Error fetching employees" });
