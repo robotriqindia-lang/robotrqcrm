@@ -263,18 +263,12 @@ router.put('/:id', async (req, res) => {
             await syncCustomerSaleData(updatedLead, req.body);
         }
 
-        // Auto-log ANY Enquiry status change (or billing/payment update) into Mine Power Team Feed & Chat
+        // Auto-log ALL Enquiry status changes into Mine Power Team Feed & Chat (NO Amt/Adv/Bal/Bank!)
         const prevNorm = String(existingLead.status || '').trim().toLowerCase();
         const nextNorm = String(updatedLead?.status || '').trim().toLowerCase();
         const statusChanged = Boolean(req.body.status) && updatedLead && prevNorm !== nextNorm;
-        const billingUpdated =
-            updatedLead &&
-            (req.body.billNo !== undefined ||
-             req.body.advancePayment !== undefined ||
-             req.body.fullPayment !== undefined ||
-             req.body.paymentBankName !== undefined);
 
-        if (statusChanged || billingUpdated) {
+        if (statusChanged) {
             const actor = await resolveActor(req, 'Sales Team');
             const custName =
                 updatedLead.companyName ||
@@ -290,18 +284,8 @@ router.put('/:id', async (req, res) => {
             if (updatedLead.status === 'Lost Lead' && (updatedLead.lostReason || req.body.lostReason)) {
                 detailParts.push(`Reason: ${updatedLead.lostReason || req.body.lostReason}`);
             }
-            if (updatedLead.billNo || Number(updatedLead.fullPayment || updatedLead.billAmount || 0) > 0) {
-                const billVal = Number(updatedLead.fullPayment || updatedLead.billAmount || 0);
-                const advVal = Number(updatedLead.advancePayment || 0);
-                const balVal = Math.max(0, billVal - advVal);
-                const billTag = [
-                    updatedLead.billNo ? `Bill: ${updatedLead.billNo}` : null,
-                    billVal > 0 ? `Amt: ₹${billVal.toLocaleString('en-IN')}` : null,
-                    advVal > 0 ? `Adv: ₹${advVal.toLocaleString('en-IN')}` : null,
-                    billVal > 0 ? `Bal: ₹${balVal.toLocaleString('en-IN')}` : null,
-                    updatedLead.paymentBankName ? `Bank: ${updatedLead.paymentBankName}` : null
-                ].filter(Boolean).join(', ');
-                if (billTag) detailParts.push(billTag);
+            if (updatedLead.billNo) {
+                detailParts.push(`Bill No: ${updatedLead.billNo}`);
             }
             const rawNotes = String(updatedLead.enquiryDetails || '').replace(/\s+/g, ' ').trim();
             if (rawNotes && updatedLead.status !== 'Lost Lead') {
@@ -310,15 +294,12 @@ router.put('/:id', async (req, res) => {
 
             const detailsSuffix = detailParts.length > 0 ? ` | ${detailParts.join(' • ')}` : '';
             const targetCompany = updatedLead.company === 'Robotriq' ? 'Robotriq' : 'Mine Power';
-            const headline = statusChanged
-                ? `🔄 ${actor.name} updated ${enqCode} (${custName}): "${existingLead.status}" → "${updatedLead.status}"${detailsSuffix}`
-                : `💰 ${actor.name} updated billing/payment for ${enqCode} (${custName}) [${updatedLead.status}]${detailsSuffix}`;
 
             await postTeamEvent({
                 req,
                 company: targetCompany,
-                eventType: statusChanged ? 'enquiry_status_changed' : 'billing_updated',
-                message: headline,
+                eventType: 'enquiry_status_changed',
+                message: `🔄 ${actor.name} updated ${enqCode} (${custName}): "${existingLead.status}" → "${updatedLead.status}"${detailsSuffix}`,
                 eventData: {
                     leadId: updatedLead._id,
                     enquiryId: enqCode,
@@ -327,8 +308,7 @@ router.put('/:id', async (req, res) => {
                     newStatus: updatedLead.status,
                     application: updatedLead.application || '',
                     lostReason: updatedLead.lostReason || '',
-                    billNo: updatedLead.billNo || '',
-                    bankName: updatedLead.paymentBankName || ''
+                    billNo: updatedLead.billNo || ''
                 }
             });
         }

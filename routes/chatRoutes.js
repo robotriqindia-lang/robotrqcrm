@@ -23,11 +23,42 @@ router.get('/messages', protect, async (req, res) => {
       .lean();
 
     const sanitized = messages.map((msg) => {
-      if (msg.eventType === 'bom_created' || msg.eventType === 'quotation_created') {
-        const cleanMsg = String(msg.message || '').replace(/\s*\((Sale|Net):\s*₹[^)]*\)/gi, '').trim();
+      if (msg.eventType === 'bom_created' || msg.eventType === 'quotation_created' || msg.eventType === 'quotation_sent' || msg.eventType === 'receipt_created') {
+        let cleanMsg = String(msg.message || '')
+          .replace(/\s*\((Sale|Net|Amount|Amt|Fees|Paid|Balance):\s*₹?[^)]*\)/gi, '')
+          .replace(/\s*•?\s*(Amt|Amount|Adv|Advance|TotalFees|PrevPaid|Balance|Net|Fees):\s*₹?[\d,]+(?:\.\d+)?/gi, '')
+          .replace(/\s*₹[\d,]+(?:\.\d+)?/g, '')
+          .replace(/\s*\|\s*$/g, '')
+          .trim();
         const cleanData = msg.eventData ? { ...msg.eventData } : {};
         delete cleanData.totalSaleAmount;
         delete cleanData.netAmount;
+        delete cleanData.amount;
+        delete cleanData.paidAmount;
+        delete cleanData.billAmount;
+        delete cleanData.totalFees;
+        delete cleanData.balanceAmount;
+        delete cleanData.dealValue;
+        return { ...msg, message: cleanMsg, eventData: cleanData };
+      }
+      if (msg.messageType === 'event') {
+        const cleanMsg = String(msg.message || '')
+          .replace(/,?\s*\b(Amt|Amount|Adv|Advance|Bal|Balance|Bank|TotalFees|PrevPaid|Net|Fees):\s*[^,|•)]+/gi, '')
+          .replace(/\s*₹[\d,]+(?:\.\d+)?/g, '')
+          .replace(/,\s*(?=[|•)]|$)/g, '')
+          .replace(/\s{2,}/g, ' ')
+          .replace(/\s*\|\s*$/g, '')
+          .trim();
+        const cleanData = msg.eventData ? { ...msg.eventData } : {};
+        delete cleanData.totalSaleAmount;
+        delete cleanData.netAmount;
+        delete cleanData.amount;
+        delete cleanData.paidAmount;
+        delete cleanData.billAmount;
+        delete cleanData.totalFees;
+        delete cleanData.balanceAmount;
+        delete cleanData.dealValue;
+        delete cleanData.bankName;
         return { ...msg, message: cleanMsg, eventData: cleanData };
       }
       return msg;
