@@ -126,43 +126,8 @@ router.post('/pins/verify', async (req, res) => {
     }
 });
 
-// GET setting by key
-router.get('/:key', async (req, res) => {
-    try {
-        const setting = await Setting.findOne({ key: req.params.key });
-        if (!setting) {
-            return res.status(200).json({ success: true, data: null, message: 'Setting not found' });
-        }
-        res.status(200).json({ success: true, data: setting.value });
-    } catch (err) {
-        console.error('Error fetching setting:', err);
-        res.status(500).json({ success: false, message: 'Server error' });
-    }
-});
-
-// POST/PUT upsert setting by key
-router.post('/:key', async (req, res) => {
-    try {
-        const { value } = req.body;
-        if (value === undefined) {
-            return res.status(400).json({ success: false, message: 'Value is required' });
-        }
-
-        const setting = await Setting.findOneAndUpdate(
-            { key: req.params.key },
-            { key: req.params.key, value },
-            { upsert: true, new: true, setDefaultsOnInsert: true }
-        );
-
-        res.status(200).json({ success: true, data: setting.value, message: 'Setting saved successfully' });
-    } catch (err) {
-        console.error('Error saving setting:', err);
-        res.status(500).json({ success: false, message: 'Server error' });
-    }
-});
-
 // ==========================================
-// BANK ACCOUNTS CRUD (For Full Payment Received)
+// BANK ACCOUNTS CRUD (MUST BE BEFORE /:key!)
 // ==========================================
 router.get('/bank-accounts', async (req, res) => {
     try {
@@ -211,7 +176,7 @@ router.delete('/bank-accounts/:id', async (req, res) => {
 });
 
 // ==========================================
-// APP AUTO-UPDATE VERSION ENDPOINT
+// APP AUTO-UPDATE VERSION ENDPOINT (BEFORE /:key!)
 // ==========================================
 router.get('/app-version', async (req, res) => {
     try {
@@ -246,6 +211,41 @@ router.post('/app-version', async (req, res) => {
         res.status(200).json({ success: true, data: saved.value });
     } catch (err) {
         res.status(500).json({ success: false, message: 'Failed to update app version' });
+    }
+});
+
+// GET setting by key
+router.get('/:key', async (req, res) => {
+    try {
+        const setting = await Setting.findOne({ key: req.params.key });
+        if (!setting) {
+            return res.status(200).json({ success: true, data: null, message: 'Setting not found' });
+        }
+        res.status(200).json({ success: true, data: setting.value });
+    } catch (err) {
+        console.error('Error fetching setting:', err);
+        res.status(500).json({ success: false, message: 'Server error' });
+    }
+});
+
+// POST/PUT upsert setting by key
+router.post('/:key', async (req, res) => {
+    try {
+        const { value } = req.body;
+        if (value === undefined) {
+            return res.status(400).json({ success: false, message: 'Value is required' });
+        }
+
+        const setting = await Setting.findOneAndUpdate(
+            { key: req.params.key },
+            { key: req.params.key, value },
+            { upsert: true, new: true, setDefaultsOnInsert: true }
+        );
+
+        res.status(200).json({ success: true, data: setting.value, message: 'Setting saved successfully' });
+    } catch (err) {
+        console.error('Error saving setting:', err);
+        res.status(500).json({ success: false, message: 'Server error' });
     }
 });
 
