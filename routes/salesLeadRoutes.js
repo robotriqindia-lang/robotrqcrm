@@ -129,6 +129,17 @@ router.post('/', async (req, res) => {
                     : `Lost Lead Reason: ${req.body.lostReason}`;
             }
         }
+        if (req.body.status === 'Sale Created') {
+            const billNo = String(req.body.billNo || '').trim();
+            const billAmt = Number(req.body.fullPayment !== undefined ? req.body.fullPayment : (req.body.billAmount || 0)) || 0;
+            if (!billNo || billAmt <= 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Bill No and Bill Amount (greater than ₹0) are required before creating a Sale!'
+                });
+            }
+            req.body.saleCreatedDate = req.body.saleCreatedDate || new Date();
+        }
         const resolvedCompany = (req.body.company === 'Mine Power' || req.body.company === 'Robotriq')
             ? req.body.company
             : resolveRequestCompany(req, 'Mine Power');
@@ -141,11 +152,12 @@ router.post('/', async (req, res) => {
         const actor = await resolveActor(req, 'Sales Team');
         const custName = newLead.companyName || newLead.customerName || 'Customer';
         const scopeStr = newLead.application ? ` — ${newLead.application}` : '';
+        const detailsStr = newLead.enquiryDetails ? ` | Details: ${String(newLead.enquiryDetails).replace(/\s+/g, ' ').trim().slice(0, 120)}` : '';
         await postTeamEvent({
             req,
             company: resolvedCompany,
             eventType: 'enquiry_added',
-            message: `🆕 ${actor.name} added Enquiry ${newLead.enquiryId} — ${custName}${scopeStr}`,
+            message: `🆕 ${actor.name} added Enquiry ${newLead.enquiryId} (${newLead.status || 'New'}) — ${custName}${scopeStr}${detailsStr}`,
             eventData: {
                 leadId: newLead._id,
                 enquiryId: newLead.enquiryId,
@@ -164,6 +176,11 @@ router.post('/', async (req, res) => {
 // 3. Update lead (e.g., status update)
 router.put('/:id', async (req, res) => {
     try {
+        const existingLead = await SalesLead.findById(req.params.id).populate('customer').lean();
+        if (!existingLead) {
+            return res.status(404).json({ success: false, message: "Lead not found" });
+        }
+
         if (Array.isArray(req.body.assignedEmployees) && req.body.assignedEmployees.length > 0) {
             req.body.assignedEmployee = req.body.assignedEmployee || req.body.assignedEmployees[0];
         } else if (req.body.assignedEmployee === '') {
@@ -179,7 +196,6 @@ router.put('/:id', async (req, res) => {
         if (req.body.status === 'Lost Lead') {
             req.body.lostDate = req.body.lostDate || new Date();
             if (req.body.lostReason) {
-                const existingLead = await SalesLead.findById(req.params.id);
                 const currentDetails = req.body.enquiryDetails !== undefined ? req.body.enquiryDetails : (existingLead?.enquiryDetails || '');
                 if (!currentDetails.includes(req.body.lostReason)) {
                     req.body.enquiryDetails = currentDetails 
@@ -189,12 +205,54 @@ router.put('/:id', async (req, res) => {
             }
         }
         if (req.body.status === 'Sale Created') {
-            const existingLead = await SalesLead.findById(req.params.id);
-            if (existingLead && !existingLead.saleCreatedDate && !req.body.saleCreatedDate) {
+            const effectiveBillNo = String(
+                req.body.billNo !== undefined ? req.body.billNo : (existingLead.billNo || '')
+            ).trim();
+            const effectiveBillAmt = Number(
+                req.body.fullPayment !== undefined
+                    ? req.body.fullPayment
+                    : (req.body.billAmount !== undefined ? req.body.billAmount : (existingLead.fullPayment || existingLead.billAmount || 0))
+            ) || 0;
+
+            if (!effectiveBillNo || effectiveBillAmt <= 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Bill No and Bill Amount (greater than ₹0) are required before changing status to Sale Created!'
+                });
+            }
+            const effAdv = Number(req.body.advancePayment !== undefined ? req.body.advancePayment : existingLead.advancePayment) || 0;
+            req.body.billAmount = effectiveBillAmt;
+            req.body.fullPayment = effectiveBillAmt;
+            req.body.balancePayment = Math.max(0, effectiveBillAmt - effAdv);
+            if (!existingLead.saleCreatedDate && !req.body.saleCreatedDate) {
                 req.body.saleCreatedDate = new Date();
             }
         }
-        const updatedLead = await SalesLead.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        if (String(req.body.status || '').trim().toLowerCase() === 'full payment received') {
+            const effSale = Number(
+                req.body.fullPayment !== undefined
+                    ? req.body.fullPayment
+                    : (req.body.billAmount !== undefined ? req.body.billAmount : (existingLead.fullPayment || existingLead.billAmount || 0))
+            ) || 0;
+            const effAdv = Number(
+                req.body.advancePayment !== undefined ? req.body.advancePayment : (existingLead.advancePayment || 0)
+            ) || 0;
+            const effBal = Math.round((effSale - effAdv) * 100) / 100;
+            if (effSale <= 0 || effBal !== 0 || effAdv !== effSale) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Full Payment Received requires Balance = ₹0 and Advance Amount equal to Sale Amount!'
+                });
+            }
+            req.body.billAmount = effSale;
+            req.body.fullPayment = effSale;
+            req.body.advancePayment = effSale;
+            req.body.balancePayment = 0;
+            req.body.accountCompleted = true;
+            req.body.accountCompletedDate = req.body.accountCompletedDate || new Date();
+            req.body.paymentReceivedDate = req.body.paymentReceivedDate || new Date();
+        }
+        const updatedLead = await SalesLead.findByIdAndUpdate(req.params.id, req.body, { new: true }).populate('customer');
         if (req.body.status && updatedLead) {
             await ServiceReport.updateMany(
                 { $or: [{ leadId: updatedLead._id }, { enquiryId: updatedLead.enquiryId }] },
@@ -204,8 +262,61 @@ router.put('/:id', async (req, res) => {
         if (req.body.status === 'Sale Created' || (updatedLead && updatedLead.status === 'Sale Created')) {
             await syncCustomerSaleData(updatedLead, req.body);
         }
+
+        // Auto-log ANY Enquiry status change with details into Team Feed
+        if (req.body.status && updatedLead && existingLead.status !== updatedLead.status) {
+            const actor = await resolveActor(req, 'Sales Team');
+            const custName =
+                updatedLead.companyName ||
+                updatedLead.customerName ||
+                updatedLead.customer?.companyName ||
+                updatedLead.customer?.customerName ||
+                'Customer';
+            const enqCode = updatedLead.enquiryId || 'Enquiry';
+            const detailParts = [];
+            if (updatedLead.application) detailParts.push(`Scope: ${updatedLead.application}`);
+            if (updatedLead.type) detailParts.push(`Type: ${updatedLead.type}`);
+            if (updatedLead.priority) detailParts.push(`Priority: ${updatedLead.priority}`);
+            if (updatedLead.status === 'Lost Lead' && (updatedLead.lostReason || req.body.lostReason)) {
+                detailParts.push(`Reason: ${updatedLead.lostReason || req.body.lostReason}`);
+            }
+            if (updatedLead.billNo || Number(updatedLead.fullPayment || updatedLead.billAmount || 0) > 0) {
+                const billVal = Number(updatedLead.fullPayment || updatedLead.billAmount || 0);
+                const advVal = Number(updatedLead.advancePayment || 0);
+                const billTag = [
+                    updatedLead.billNo ? `Bill: ${updatedLead.billNo}` : null,
+                    billVal > 0 ? `Amt: ₹${billVal.toLocaleString('en-IN')}` : null,
+                    advVal > 0 ? `Adv: ₹${advVal.toLocaleString('en-IN')}` : null
+                ].filter(Boolean).join(', ');
+                if (billTag) detailParts.push(billTag);
+            }
+            const rawNotes = String(updatedLead.enquiryDetails || '').replace(/\s+/g, ' ').trim();
+            if (rawNotes && updatedLead.status !== 'Lost Lead') {
+                detailParts.push(`Details: ${rawNotes.length > 110 ? `${rawNotes.slice(0, 110)}...` : rawNotes}`);
+            }
+
+            const detailsSuffix = detailParts.length > 0 ? ` | ${detailParts.join(' • ')}` : '';
+            await postTeamEvent({
+                req,
+                company: updatedLead.company || resolveRequestCompany(req, 'Mine Power'),
+                eventType: 'enquiry_status_changed',
+                message: `🔄 ${actor.name} updated ${enqCode} (${custName}): "${existingLead.status}" → "${updatedLead.status}"${detailsSuffix}`,
+                eventData: {
+                    leadId: updatedLead._id,
+                    enquiryId: enqCode,
+                    customer: custName,
+                    previousStatus: existingLead.status,
+                    newStatus: updatedLead.status,
+                    application: updatedLead.application || '',
+                    lostReason: updatedLead.lostReason || '',
+                    billNo: updatedLead.billNo || ''
+                }
+            });
+        }
+
         res.status(200).json({ success: true, data: updatedLead });
     } catch (error) {
+        console.error("Error updating lead:", error);
         res.status(500).json({ success: false, message: "Error updating lead" });
     }
 });

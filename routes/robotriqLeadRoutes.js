@@ -154,12 +154,24 @@ router.post('/', async (req, res) => {
             .populate('assignedEmployee', 'fullName email') || newLead;
 
         const clientLabel = populatedLead.companyName || populatedLead.customerName || 'Client';
+        const addDetails = [
+            populatedLead.application ? `Scope: ${populatedLead.application}` : null,
+            populatedLead.type ? `Type: ${populatedLead.type}` : null,
+            populatedLead.priority ? `Priority: ${populatedLead.priority}` : null,
+            populatedLead.enquiryDetails ? `Details: ${String(populatedLead.enquiryDetails).replace(/\s+/g, ' ').trim().slice(0, 110)}` : null
+        ].filter(Boolean).join(' • ');
         await postTeamEvent({
             req,
             company: 'Robotriq',
             eventType: 'lead_added',
-            message: `🎯 New Robotriq Enquiry ${nextId}: ${clientLabel} (${populatedLead.status || 'New'})`,
-            eventData: { enquiryId: nextId, customer: clientLabel, status: populatedLead.status || 'New' },
+            message: `🎯 New Robotriq Enquiry ${nextId}: ${clientLabel} (${populatedLead.status || 'New'})${addDetails ? ` | ${addDetails}` : ''}`,
+            eventData: {
+                enquiryId: nextId,
+                customer: clientLabel,
+                status: populatedLead.status || 'New',
+                type: populatedLead.type || '',
+                application: populatedLead.application || ''
+            },
             senderNameOverride: populatedLead.assignedEmployee?.fullName || 'Robotriq Sales'
         });
 
@@ -173,6 +185,10 @@ router.post('/', async (req, res) => {
 // 3. Update Robotriq lead
 router.put('/:id', async (req, res) => {
     try {
+        const existingLead = await RobotriqLead.findById(req.params.id).lean();
+        if (!existingLead) {
+            return res.status(404).json({ success: false, message: "Lead not found" });
+        }
         const payload = { ...req.body };
         delete payload._id;
         if (!payload.assignedEmployee) payload.assignedEmployee = null;
@@ -194,7 +210,6 @@ router.put('/:id', async (req, res) => {
         if (payload.status === 'Lost Lead') {
             payload.lostDate = payload.lostDate || new Date();
             if (payload.lostReason) {
-                const existingLead = await RobotriqLead.findById(req.params.id);
                 const currentDetails = payload.enquiryDetails !== undefined ? payload.enquiryDetails : (existingLead?.enquiryDetails || '');
                 if (!currentDetails.includes(payload.lostReason)) {
                     payload.enquiryDetails = currentDetails 
@@ -205,10 +220,51 @@ router.put('/:id', async (req, res) => {
         }
 
         if (payload.status === 'Sale Created') {
-            const existingLead = await RobotriqLead.findById(req.params.id);
+            const effectiveBillNo = String(
+                payload.billNo !== undefined ? payload.billNo : (existingLead.billNo || '')
+            ).trim();
+            const effectiveBillAmt = Number(
+                payload.fullPayment !== undefined
+                    ? payload.fullPayment
+                    : (payload.billAmount !== undefined ? payload.billAmount : (existingLead.fullPayment || existingLead.billAmount || 0))
+            ) || 0;
+            if (!effectiveBillNo || effectiveBillAmt <= 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Bill No and Bill Amount (greater than ₹0) are required before changing status to Sale Created!'
+                });
+            }
+            const effAdv = Number(payload.advancePayment !== undefined ? payload.advancePayment : existingLead.advancePayment) || 0;
+            payload.billAmount = effectiveBillAmt;
+            payload.fullPayment = effectiveBillAmt;
+            payload.balancePayment = Math.max(0, effectiveBillAmt - effAdv);
             if (existingLead && !existingLead.saleCreatedDate && !payload.saleCreatedDate) {
                 payload.saleCreatedDate = new Date();
             }
+        }
+        if (String(payload.status || '').trim().toLowerCase() === 'full payment received') {
+            const effSale = Number(
+                payload.fullPayment !== undefined
+                    ? payload.fullPayment
+                    : (payload.billAmount !== undefined ? payload.billAmount : (existingLead.fullPayment || existingLead.billAmount || 0))
+            ) || 0;
+            const effAdv = Number(
+                payload.advancePayment !== undefined ? payload.advancePayment : (existingLead.advancePayment || 0)
+            ) || 0;
+            const effBal = Math.round((effSale - effAdv) * 100) / 100;
+            if (effSale <= 0 || effBal !== 0 || effAdv !== effSale) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Full Payment Received requires Balance = ₹0 and Advance Amount equal to Sale Amount!'
+                });
+            }
+            payload.billAmount = effSale;
+            payload.fullPayment = effSale;
+            payload.advancePayment = effSale;
+            payload.balancePayment = 0;
+            payload.accountCompleted = true;
+            payload.accountCompletedDate = payload.accountCompletedDate || new Date();
+            payload.paymentReceivedDate = payload.paymentReceivedDate || new Date();
         }
 
         const updatedLead = await RobotriqLead.findByIdAndUpdate(
@@ -226,12 +282,36 @@ router.put('/:id', async (req, res) => {
         }
 
         const clientLabel = updatedLead.companyName || updatedLead.customerName || 'Client';
+        const prevStatus = existingLead.status || 'New';
+        const nextStatus = updatedLead.status || prevStatus;
+        const updateParts = [];
+        if (updatedLead.application) updateParts.push(`Scope: ${updatedLead.application}`);
+        if (updatedLead.type) updateParts.push(`Type: ${updatedLead.type}`);
+        if (updatedLead.priority) updateParts.push(`Priority: ${updatedLead.priority}`);
+        if (nextStatus === 'Lost Lead' && (updatedLead.lostReason || payload.lostReason)) {
+            updateParts.push(`Reason: ${updatedLead.lostReason || payload.lostReason}`);
+        }
+        if (updatedLead.billNo) updateParts.push(`Bill No: ${updatedLead.billNo}`);
+        const notesSnippet = String(updatedLead.enquiryDetails || '').replace(/\s+/g, ' ').trim();
+        if (notesSnippet && nextStatus !== 'Lost Lead') {
+            updateParts.push(`Details: ${notesSnippet.length > 100 ? `${notesSnippet.slice(0, 100)}...` : notesSnippet}`);
+        }
+        const statusTransition = prevStatus !== nextStatus ? `"${prevStatus}" → "${nextStatus}"` : `Updated (${nextStatus})`;
+        const detailSuffix = updateParts.length > 0 ? ` | ${updateParts.join(' • ')}` : '';
+
         await postTeamEvent({
             req,
             company: 'Robotriq',
             eventType: 'lead_updated',
-            message: `📝 Robotriq Enquiry ${updatedLead.enquiryId || ''} → ${updatedLead.status || 'Updated'} (${clientLabel})`,
-            eventData: { enquiryId: updatedLead.enquiryId || '', customer: clientLabel, status: updatedLead.status || '' },
+            message: `📝 Robotriq Enquiry ${updatedLead.enquiryId || ''} (${clientLabel}): ${statusTransition}${detailSuffix}`,
+            eventData: {
+                enquiryId: updatedLead.enquiryId || '',
+                customer: clientLabel,
+                previousStatus: prevStatus,
+                status: nextStatus,
+                application: updatedLead.application || '',
+                lostReason: updatedLead.lostReason || ''
+            },
             senderNameOverride: updatedLead.assignedEmployee?.fullName || 'Robotriq Sales'
         });
 

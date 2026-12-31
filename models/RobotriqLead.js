@@ -105,6 +105,33 @@ const robotriqLeadSchema = new mongoose.Schema({
     accountCompletedDate: { 
         type: Date 
     },
+    paymentReceivedDate: {
+        type: Date
+    },
+    paymentBankAccountId: {
+        type: String,
+        default: ''
+    },
+    paymentBankName: {
+        type: String,
+        default: ''
+    },
+    paymentBankBranch: {
+        type: String,
+        default: ''
+    },
+    paymentAccountNumber: {
+        type: String,
+        default: ''
+    },
+    paymentIfscCode: {
+        type: String,
+        default: ''
+    },
+    paymentMicrCode: {
+        type: String,
+        default: ''
+    },
     priority: { 
         type: String, 
         enum: ['Low', 'Medium', 'High'], 

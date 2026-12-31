@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Setting = require('../models/Setting');
+const BankAccount = require('../models/BankAccount');
 
 // GET all Security PINs
 router.get('/pins/all', async (req, res) => {
@@ -156,6 +157,55 @@ router.post('/:key', async (req, res) => {
         res.status(200).json({ success: true, data: setting.value, message: 'Setting saved successfully' });
     } catch (err) {
         console.error('Error saving setting:', err);
+        res.status(500).json({ success: false, message: 'Server error' });
+    }
+});
+
+// ==========================================
+// BANK ACCOUNTS CRUD (For Full Payment Received)
+// ==========================================
+router.get('/bank-accounts', async (req, res) => {
+    try {
+        const list = await BankAccount.find().sort({ createdAt: -1 }).lean();
+        res.status(200).json({ success: true, data: list });
+    } catch (err) {
+        console.error('Error fetching bank accounts:', err);
+        res.status(500).json({ success: false, message: 'Server error' });
+    }
+});
+
+router.post('/bank-accounts', async (req, res) => {
+    try {
+        const { bankName, accountHolderName, branch, accountNumber, ifscCode, micrCode, company } = req.body || {};
+        if (!bankName || !branch || !accountNumber || !ifscCode) {
+            return res.status(400).json({
+                success: false,
+                message: 'Bank Name, Branch, Account Number, and IFSC Code are required.'
+            });
+        }
+        const created = await BankAccount.create({
+            bankName: String(bankName).trim(),
+            accountHolderName: String(accountHolderName || '').trim(),
+            branch: String(branch).trim(),
+            accountNumber: String(accountNumber).trim(),
+            ifscCode: String(ifscCode).trim().toUpperCase(),
+            micrCode: String(micrCode || '').trim(),
+            company: ['Mine Power', 'Robotriq', 'Both'].includes(company) ? company : 'Both'
+        });
+        res.status(201).json({ success: true, data: created, message: 'Bank account added!' });
+    } catch (err) {
+        console.error('Error creating bank account:', err);
+        res.status(500).json({ success: false, message: err.message || 'Server error' });
+    }
+});
+
+router.delete('/bank-accounts/:id', async (req, res) => {
+    try {
+        const deleted = await BankAccount.findByIdAndDelete(req.params.id);
+        if (!deleted) return res.status(404).json({ success: false, message: 'Bank account not found' });
+        res.status(200).json({ success: true, message: 'Bank account deleted' });
+    } catch (err) {
+        console.error('Error deleting bank account:', err);
         res.status(500).json({ success: false, message: 'Server error' });
     }
 });
