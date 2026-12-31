@@ -263,8 +263,18 @@ router.put('/:id', async (req, res) => {
             await syncCustomerSaleData(updatedLead, req.body);
         }
 
-        // Auto-log ANY Enquiry status change with details into Team Feed
-        if (req.body.status && updatedLead && existingLead.status !== updatedLead.status) {
+        // Auto-log ANY Enquiry status change (or billing/payment update) into Mine Power Team Feed & Chat
+        const prevNorm = String(existingLead.status || '').trim().toLowerCase();
+        const nextNorm = String(updatedLead?.status || '').trim().toLowerCase();
+        const statusChanged = Boolean(req.body.status) && updatedLead && prevNorm !== nextNorm;
+        const billingUpdated =
+            updatedLead &&
+            (req.body.billNo !== undefined ||
+             req.body.advancePayment !== undefined ||
+             req.body.fullPayment !== undefined ||
+             req.body.paymentBankName !== undefined);
+
+        if (statusChanged || billingUpdated) {
             const actor = await resolveActor(req, 'Sales Team');
             const custName =
                 updatedLead.companyName ||
@@ -300,11 +310,15 @@ router.put('/:id', async (req, res) => {
 
             const detailsSuffix = detailParts.length > 0 ? ` | ${detailParts.join(' • ')}` : '';
             const targetCompany = updatedLead.company === 'Robotriq' ? 'Robotriq' : 'Mine Power';
+            const headline = statusChanged
+                ? `🔄 ${actor.name} updated ${enqCode} (${custName}): "${existingLead.status}" → "${updatedLead.status}"${detailsSuffix}`
+                : `💰 ${actor.name} updated billing/payment for ${enqCode} (${custName}) [${updatedLead.status}]${detailsSuffix}`;
+
             await postTeamEvent({
                 req,
                 company: targetCompany,
-                eventType: 'enquiry_status_changed',
-                message: `🔄 ${actor.name} updated ${enqCode} (${custName}): "${existingLead.status}" → "${updatedLead.status}"${detailsSuffix}`,
+                eventType: statusChanged ? 'enquiry_status_changed' : 'billing_updated',
+                message: headline,
                 eventData: {
                     leadId: updatedLead._id,
                     enquiryId: enqCode,
