@@ -210,4 +210,43 @@ router.delete('/bank-accounts/:id', async (req, res) => {
     }
 });
 
+// ==========================================
+// APP AUTO-UPDATE VERSION ENDPOINT
+// ==========================================
+router.get('/app-version', async (req, res) => {
+    try {
+        const doc = await Setting.findOne({ key: 'app_build_version' }).lean();
+        const version = doc?.value?.version || '2.1.0';
+        const buildId = doc?.value?.buildId || '2026.12.31.1';
+        res.status(200).json({
+            success: true,
+            version,
+            buildId,
+            liveUrl: doc?.value?.liveUrl || 'https://crm.robotriq.in',
+            notes: doc?.value?.notes || 'Latest Robotriq & Mine Power CRM updates'
+        });
+    } catch (err) {
+        res.status(200).json({
+            success: true,
+            version: '2.1.0',
+            buildId: '2026.12.31.1',
+            liveUrl: 'https://crm.robotriq.in'
+        });
+    }
+});
+
+router.post('/app-version', async (req, res) => {
+    try {
+        const { version = '2.1.0', buildId = String(Date.now()), liveUrl = 'https://crm.robotriq.in', notes = '' } = req.body || {};
+        const saved = await Setting.findOneAndUpdate(
+            { key: 'app_build_version' },
+            { key: 'app_build_version', value: { version, buildId, liveUrl, notes, updatedAt: new Date().toISOString() } },
+            { upsert: true, new: true, setDefaultsOnInsert: true }
+        );
+        res.status(200).json({ success: true, data: saved.value });
+    } catch (err) {
+        res.status(500).json({ success: false, message: 'Failed to update app version' });
+    }
+});
+
 module.exports = router;
