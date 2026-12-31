@@ -330,4 +330,109 @@ router.delete('/:id', async (req, res) => {
     }
 });
 
+// Record a Part / Advance Payment entry in paymentHistory & auto-recalculate balance
+router.post('/:id/part-payment', async (req, res) => {
+    try {
+        const lead = await SalesLead.findById(req.params.id);
+        if (!lead) return res.status(404).json({ success: false, message: 'Account record not found' });
+
+        const {
+            amount,
+            date,
+            paymentType,
+            bankAccountId,
+            bankName,
+            bankBranch,
+            accountNumber,
+            ifscCode,
+            micrCode,
+            note
+        } = req.body || {};
+
+        const payAmt = Number(amount) || 0;
+        if (payAmt <= 0) {
+            return res.status(400).json({ success: false, message: 'Payment amount must be greater than ₹0.' });
+        }
+        if (!bankName || !accountNumber) {
+            return res.status(400).json({ success: false, message: 'Please select a Bank Account.' });
+        }
+
+        const saleAmt = Number(lead.fullPayment || lead.billAmount || 0) || 0;
+        const prevPaid = Number(lead.advancePayment || 0) || 0;
+        const newTotalPaid = Math.round((prevPaid + payAmt) * 100) / 100;
+        if (saleAmt > 0 && newTotalPaid > saleAmt) {
+            return res.status(400).json({
+                success: false,
+                message: `Payment exceeds remaining balance (₹${(saleAmt - prevPaid).toLocaleString('en-IN')}).`
+            });
+        }
+
+        const newBalance = saleAmt > 0 ? Math.max(0, Math.round((saleAmt - newTotalPaid) * 100) / 100) : 0;
+        const entryType = newBalance === 0 && saleAmt > 0
+            ? 'Full Payment'
+            : (prevPaid === 0 ? 'Advance' : (paymentType || 'Part Payment'));
+
+        lead.paymentHistory = lead.paymentHistory || [];
+        lead.paymentHistory.push({
+            amount: payAmt,
+            date: date ? new Date(date) : new Date(),
+            paymentType: entryType,
+            bankAccountId: String(bankAccountId || ''),
+            bankName: String(bankName || ''),
+            bankBranch: String(bankBranch || ''),
+            accountNumber: String(accountNumber || ''),
+            ifscCode: String(ifscCode || ''),
+            micrCode: String(micrCode || ''),
+            note: String(note || '').trim(),
+            recordedAt: new Date()
+        });
+
+        lead.advancePayment = newTotalPaid;
+        lead.balancePayment = newBalance;
+        lead.paymentReceivedDate = date ? new Date(date) : new Date();
+        lead.paymentBankAccountId = String(bankAccountId || '');
+        lead.paymentBankName = String(bankName || '');
+        lead.paymentBankBranch = String(bankBranch || '');
+        lead.paymentAccountNumber = String(accountNumber || '');
+        lead.paymentIfscCode = String(ifscCode || '');
+        lead.paymentMicrCode = String(micrCode || '');
+
+        const prevStatus = lead.status;
+        if (saleAmt > 0 && newBalance === 0) {
+            lead.status = 'Full Payment Received';
+            lead.accountCompleted = true;
+            lead.accountCompletedDate = date ? new Date(date) : new Date();
+        } else if (String(lead.status || '').toLowerCase() === 'new' || String(lead.status || '').toLowerCase() === 'quotation created') {
+            lead.status = 'Advance Received';
+        }
+
+        await lead.save();
+
+        // Auto-log status transition in Mine Power Team Feed (NO Amt/Adv/Bal/Bank!)
+        if (prevStatus !== lead.status) {
+            const actor = await resolveActor(req, 'Accounts Team');
+            const custName = lead.companyName || lead.customerName || 'Customer';
+            await postTeamEvent({
+                req,
+                company: lead.company === 'Robotriq' ? 'Robotriq' : 'Mine Power',
+                eventType: 'enquiry_status_changed',
+                message: `🔄 ${actor.name} updated ${lead.enquiryId || 'Enquiry'} (${custName}): "${prevStatus}" → "${lead.status}"${lead.billNo ? ` | Bill No: ${lead.billNo}` : ''}`,
+                eventData: {
+                    leadId: lead._id,
+                    enquiryId: lead.enquiryId || '',
+                    customer: custName,
+                    previousStatus: prevStatus,
+                    newStatus: lead.status,
+                    billNo: lead.billNo || ''
+                }
+            });
+        }
+
+        res.status(200).json({ success: true, data: lead });
+    } catch (err) {
+        console.error('Error recording part payment:', err);
+        res.status(500).json({ success: false, message: 'Failed to record payment' });
+    }
+});
+
 module.exports = router;

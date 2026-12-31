@@ -37,6 +37,24 @@ const salesLeadSchema = new mongoose.Schema({
     paymentAccountNumber: { type: String, default: '' },
     paymentIfscCode: { type: String, default: '' },
     paymentMicrCode: { type: String, default: '' },
+    paymentHistory: {
+        type: [
+            {
+                amount: { type: Number, required: true },
+                date: { type: Date, default: Date.now },
+                paymentType: { type: String, default: 'Part Payment' }, // 'Advance' | 'Part Payment' | 'Full Payment'
+                bankAccountId: { type: String, default: '' },
+                bankName: { type: String, default: '' },
+                bankBranch: { type: String, default: '' },
+                accountNumber: { type: String, default: '' },
+                ifscCode: { type: String, default: '' },
+                micrCode: { type: String, default: '' },
+                note: { type: String, default: '' },
+                recordedAt: { type: Date, default: Date.now }
+            }
+        ],
+        default: []
+    },
     priority: { type: String, enum: ['Low', 'Medium', 'High'], default: 'Medium' },
     lostReason: { type: String, trim: true, default: '' },
     lostDate: { type: Date },
