@@ -164,6 +164,38 @@ router.post('/bank-accounts', async (req, res) => {
     }
 });
 
+router.put('/bank-accounts/:id', async (req, res) => {
+    try {
+        const { bankName, accountHolderName, branch, accountNumber, ifscCode, micrCode, company } = req.body || {};
+        if (!bankName || !branch || !accountNumber || !ifscCode) {
+            return res.status(400).json({
+                success: false,
+                message: 'Bank Name, Branch, Account Number, and IFSC Code are required.'
+            });
+        }
+        const updated = await BankAccount.findByIdAndUpdate(
+            req.params.id,
+            {
+                $set: {
+                    bankName: String(bankName).trim(),
+                    accountHolderName: String(accountHolderName || '').trim(),
+                    branch: String(branch).trim(),
+                    accountNumber: String(accountNumber).trim(),
+                    ifscCode: String(ifscCode).trim().toUpperCase(),
+                    micrCode: String(micrCode || '').trim(),
+                    company: ['Mine Power', 'Robotriq', 'Both'].includes(company) ? company : 'Both'
+                }
+            },
+            { new: true }
+        );
+        if (!updated) return res.status(404).json({ success: false, message: 'Bank account not found' });
+        res.status(200).json({ success: true, data: updated, message: 'Bank account updated!' });
+    } catch (err) {
+        console.error('Error updating bank account:', err);
+        res.status(500).json({ success: false, message: err.message || 'Server error' });
+    }
+});
+
 router.delete('/bank-accounts/:id', async (req, res) => {
     try {
         const deleted = await BankAccount.findByIdAndDelete(req.params.id);
