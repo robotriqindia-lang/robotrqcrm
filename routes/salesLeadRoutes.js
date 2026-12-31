@@ -283,10 +283,13 @@ router.put('/:id', async (req, res) => {
             if (updatedLead.billNo || Number(updatedLead.fullPayment || updatedLead.billAmount || 0) > 0) {
                 const billVal = Number(updatedLead.fullPayment || updatedLead.billAmount || 0);
                 const advVal = Number(updatedLead.advancePayment || 0);
+                const balVal = Math.max(0, billVal - advVal);
                 const billTag = [
                     updatedLead.billNo ? `Bill: ${updatedLead.billNo}` : null,
                     billVal > 0 ? `Amt: ₹${billVal.toLocaleString('en-IN')}` : null,
-                    advVal > 0 ? `Adv: ₹${advVal.toLocaleString('en-IN')}` : null
+                    advVal > 0 ? `Adv: ₹${advVal.toLocaleString('en-IN')}` : null,
+                    billVal > 0 ? `Bal: ₹${balVal.toLocaleString('en-IN')}` : null,
+                    updatedLead.paymentBankName ? `Bank: ${updatedLead.paymentBankName}` : null
                 ].filter(Boolean).join(', ');
                 if (billTag) detailParts.push(billTag);
             }
@@ -296,9 +299,10 @@ router.put('/:id', async (req, res) => {
             }
 
             const detailsSuffix = detailParts.length > 0 ? ` | ${detailParts.join(' • ')}` : '';
+            const targetCompany = updatedLead.company === 'Robotriq' ? 'Robotriq' : 'Mine Power';
             await postTeamEvent({
                 req,
-                company: updatedLead.company || resolveRequestCompany(req, 'Mine Power'),
+                company: targetCompany,
                 eventType: 'enquiry_status_changed',
                 message: `🔄 ${actor.name} updated ${enqCode} (${custName}): "${existingLead.status}" → "${updatedLead.status}"${detailsSuffix}`,
                 eventData: {
@@ -309,7 +313,8 @@ router.put('/:id', async (req, res) => {
                     newStatus: updatedLead.status,
                     application: updatedLead.application || '',
                     lostReason: updatedLead.lostReason || '',
-                    billNo: updatedLead.billNo || ''
+                    billNo: updatedLead.billNo || '',
+                    bankName: updatedLead.paymentBankName || ''
                 }
             });
         }
